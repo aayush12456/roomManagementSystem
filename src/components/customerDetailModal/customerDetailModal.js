@@ -6,7 +6,7 @@ import { Dropdown } from 'react-native-paper-dropdown';
 import { ALERT_TYPE, Toast } from 'react-native-alert-notification';
 import accessImg from '../../../assets/roomIcon/noDelete.png'
 import { customerDetailsSchema } from "../../schemas";
-import { View,Pressable,Modal,Dimensions, ScrollView,Image,ActivityIndicator } from "react-native";
+import { View,Pressable,Modal,Dimensions, ScrollView,Image,ActivityIndicator,Keyboard } from "react-native";
 import SignatureScreen from "react-native-signature-canvas";
 import {useSelector,useDispatch} from 'react-redux'
 import io from "socket.io-client";
@@ -15,6 +15,9 @@ import { passDataObjSliceAcions } from "../../Redux/Slice/passDataSliceObj/passD
 import { planScreenActions } from "../../Redux/Slice/planScreenSlice/planScreenSlice";
 import { documentList } from "../../utils/signUpData";
 import { BASE_URL } from "../../Redux/axios/config";
+import { voiceCheckinActions } from "../../Redux/Slice/voiceCheckinSlice/voiceCheckinSlice";
+import { voiceToggleActions } from "../../Redux/Slice/voiceToggleSlice/voiceToggleSlice";
+import * as Speech from "expo-speech";
 
 const socket = io.connect(BASE_URL)
 
@@ -77,6 +80,15 @@ const CustomerDetailModal=({showAlert,setShowAlert,selectedRoomId,customerArray,
   // console.log('pass data obj ',passDataSelector)
   // console.log('hotel detail obj',hotelDetailSelector)
   // console.log('recent books',recentBookObj)
+  const voiceFieldAnswer = useSelector(
+  (state) => state.voiceCheckin.fieldAnswer
+);
+const voiceAssistantUI = useSelector(
+  (state) => state.voiceCheckin
+);
+const activeVoiceField = useSelector(
+  (state) => state.voiceCheckin.activeField
+);
     const screenWidth = Dimensions.get("window").width;
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [showTimePicker, setShowTimePicker] = useState(false);
@@ -88,10 +100,43 @@ const CustomerDetailModal=({showAlert,setShowAlert,selectedRoomId,customerArray,
     const [showTextField,setShowTextField]=useState(false)
     const [scrollEnabled, setScrollEnabled] = useState(true);
     const [showSignaturePad, setShowSignaturePad] = useState(false);
+    const [signaturePadKey, setSignaturePadKey] = useState(0);
     const [loading, setLoading] = useState(false);
 
     const formikRef = useRef(null);
     const ref = useRef();
+    const scrollViewRef = useRef(null);
+    const fieldPositionsRef = useRef({});
+    const extraGuestContainerYRef = useRef({});
+    const extraFieldPositionsRef = useRef({});
+    const guestCountTimerRef = useRef(null);
+    const guestCountDispatchedRef = useRef(false);
+
+    const lastTouchTimeRef = useRef(0);
+    const handleFieldTouch = (field, index = null, extraData = null) => {
+      if (!voiceAssistantUI?.modalOpened) return;
+      const now = Date.now();
+      if (now - lastTouchTimeRef.current < 800) return;
+      lastTouchTimeRef.current = now;
+
+      if (index !== null) {
+        dispatch(
+          voiceCheckinActions.focusField({
+            field,
+            index,
+            guestType: "extra",
+            idType: extraData,
+          })
+        );
+      } else {
+        dispatch(
+          voiceCheckinActions.focusField({
+            field,
+            idType: extraData,
+          })
+        );
+      }
+    };
   
     useEffect(()=>{
     if(selectedRoomId){
@@ -115,6 +160,12 @@ const CustomerDetailModal=({showAlert,setShowAlert,selectedRoomId,customerArray,
       setFilterCustomerObj(customerObj)
       }
       },[selectedRoomId,customerArray])
+
+      useEffect(() => {
+        setShowSignaturePad(false);
+        setScrollEnabled(true);
+        setSignaturePadKey((prev) => prev + 1);
+      }, [selectedRoomId, showAlert]);
   
     
     // console.log('filter customer obj',filterCustomerObj)
@@ -171,9 +222,118 @@ const CustomerDetailModal=({showAlert,setShowAlert,selectedRoomId,customerArray,
 
  
     // console.log('filter customer',filterCustomerObj)
+
+ 
+useEffect(() => {
+  if (!voiceFieldAnswer || !formikRef.current) return;
+
+  if (Array.isArray(voiceFieldAnswer)) {
+    voiceFieldAnswer.forEach(({ field, value }) => {
+      formikRef.current.setFieldValue(field, value);
+      formikRef.current.setFieldTouched(field, true, false);
+    });
+    dispatch(voiceCheckinActions.clearFieldAnswer());
+    return;
+  }
+
+  const { field, value } = voiceFieldAnswer;
+
+  if (field === "totalCustomer") {
+    const count = Math.max(1, parseInt(value, 10) || 1);
+
+    const existing =
+      formikRef.current.values.extraCustomers || [];
+
+    const newArr = Array.from(
+      { length: count - 1 },
+      (_, index) => ({
+        customerName: existing[index]?.customerName || "",
+        customerAddress: existing[index]?.customerAddress || "",
+        customerPhoneNumber:
+          existing[index]?.customerPhoneNumber || "",
+        customerIdProof: existing[index]?.customerIdProof || "",
+        customerIdDetails:
+          existing[index]?.customerIdDetails || "",
+      })
+    );
+
+    formikRef.current.setFieldValue("totalCustomer", String(count));
+    formikRef.current.setFieldValue("extraCustomers", newArr);
+
+  } else if (field === "paymentPaid" || field === "totalPayment") {
+
+    const currentValues = formikRef.current.values;
+
+    const total = parseFloat(
+      field === "totalPayment"
+        ? value
+        : currentValues.totalPayment || "0"
+    ) || 0;
+
+    const paid = parseFloat(
+      field === "paymentPaid"
+        ? value
+        : currentValues.paymentPaid || "0"
+    ) || 0;
+
+    const due = Math.max(0, total - paid);
+
+    formikRef.current.setFieldValue(field, value);
+    formikRef.current.setFieldValue("paymentDue", String(due));
+    formikRef.current.setFieldTouched(field, true, false);
+
+  } else {
+    formikRef.current.setFieldValue(field, value);
+    formikRef.current.setFieldTouched(field, true, false);
+  }
+
+  dispatch(voiceCheckinActions.clearFieldAnswer());
+
+}, [voiceFieldAnswer, dispatch]);
+
+useEffect(() => {
+  if (!activeVoiceField || !scrollViewRef.current) return;
+
+  const scrollToActiveField = (attempt = 0) => {
+    let targetY;
+
+    if (
+      activeVoiceField.guestType === "extra" &&
+      activeVoiceField.index !== undefined
+    ) {
+      const groupY = extraGuestContainerYRef.current[activeVoiceField.index];
+      const childY =
+        extraFieldPositionsRef.current[
+          `${activeVoiceField.index}_${activeVoiceField.field}`
+        ];
+      if (groupY !== undefined && childY !== undefined) {
+        targetY = groupY + childY;
+      } else if (groupY !== undefined) {
+        targetY = groupY;
+      }
+    } else {
+      targetY = fieldPositionsRef.current[activeVoiceField.field];
+    }
+
+    if (targetY !== undefined) {
+      scrollViewRef.current?.scrollTo({
+        y: Math.max(0, targetY - 12),
+        animated: true,
+      });
+    } else if (attempt < 6) {
+      setTimeout(() => scrollToActiveField(attempt + 1), 120);
+    }
+  };
+
+  const timer = setTimeout(() => scrollToActiveField(0), 100);
+  return () => clearTimeout(timer);
+}, [activeVoiceField]);
+
 return (
     <>
-      <Formik  initialValues={{
+      <Formik 
+      
+      initialValues={{
  customerName: filterCustomerObj?.customerName || recentBookObj?.customerName|| '',
  customerAddress: filterCustomerObj?.customerAddress || recentBookObj?.customerAddress ||'',
  customerPhoneNumber: filterCustomerObj?.customerPhoneNumber || recentBookObj?.customerPhoneNumber|| '',
@@ -403,8 +563,96 @@ extraCustomers: filterCustomerObj?.extraCustomers?.map(item => ({
   Guest Summary
   </Text>
 )}
+
+{voiceAssistantUI.modalOpened && (
+  <Pressable
+    onPress={() => {
+      if (!voiceAssistantUI.recognizing && !voiceAssistantUI.processing) {
+        dispatch(voiceCheckinActions.retryCurrentStep());
+      }
+    }}
+    style={{
+      backgroundColor: "#F3E8FF",
+      borderWidth: 1,
+      borderColor: "#6D21FF",
+      borderRadius: 12,
+      padding: 12,
+      marginTop: 12,
+      marginBottom: 10,
+    }}
+  >
+    <View
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginBottom: 6,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 15,
+          fontWeight: "bold",
+          color: "#6D21FF",
+        }}
+      >
+        Voice Assistant
+      </Text>
+
+      <Pressable
+        onPress={() => {
+          Speech.stop();
+          dispatch(voiceCheckinActions.resetVoiceCheckin());
+          dispatch(voiceToggleActions.closeVoiceAssist());
+        }}
+        hitSlop={12}
+        style={{
+          paddingHorizontal: 10,
+          paddingVertical: 3,
+          backgroundColor: "#E9D5FF",
+          borderRadius: 6,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 13,
+            fontWeight: "bold",
+            color: "#6D21FF",
+          }}
+        >
+          Close
+        </Text>
+      </Pressable>
+    </View>
+
+    <Text style={{ color: "#222", marginBottom: 6 }}>
+      {voiceAssistantUI.assistantReply}
+    </Text>
+
+    {voiceAssistantUI.transcript ? (
+      <Text style={{ color: "#555", marginBottom: 6 }}>
+        You said: {voiceAssistantUI.transcript}
+      </Text>
+    ) : null}
+
+    <Text
+      style={{
+        color: voiceAssistantUI.recognizing ? "#16A34A" : "#666",
+        fontWeight: "600",
+      }}
+    >
+      {voiceAssistantUI.recognizing
+        ? "Listening..."
+        : voiceAssistantUI.processing
+        ? "Processing..."
+        : "Waiting..."}
+    </Text>
+  </Pressable>
+)}
+
       {(matchRoomResponse === false || showTextField === true  ) ?
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={{
           padding: 20,
           alignItems: "center",
@@ -430,11 +678,13 @@ Housekeeping staff do not have permission to add guests.
 </Text>
 
 </View>:null}
-       {profile?.post !== "Housekeeping Staff"? <View>
+       {profile?.post !== "Housekeeping Staff"? <View onLayout={(e) => { fieldPositionsRef.current.customerName = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerName')}>
         <TextInput
           label="Full Name"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('customerName')}
+          onTouchStart={() => handleFieldTouch('customerName')}
           onChangeText={handleChange('customerName')}
           onBlur={handleBlur('customerName')}
           value={values.customerName}
@@ -442,11 +692,13 @@ Housekeeping staff do not have permission to add guests.
         {touched.customerName && errors.customerName && <Text style={{ color: 'red', marginLeft: 12 }}>{errors.customerName}</Text>}
         </View>:null}
 
-        {profile?.post !== "Housekeeping Staff"?<View>
+        {profile?.post !== "Housekeeping Staff"?<View onLayout={(e) => { fieldPositionsRef.current.customerAddress = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerAddress')}>
         <TextInput
           label="Address"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('customerAddress')}
+          onTouchStart={() => handleFieldTouch('customerAddress')}
           onChangeText={handleChange('customerAddress')}
           onBlur={handleBlur('customerAddress')}
           value={values.customerAddress}
@@ -454,12 +706,14 @@ Housekeeping staff do not have permission to add guests.
          {touched.customerAddress && errors.customerAddress && <Text style={{ color: 'red', marginLeft: 12 }}>{errors.customerAddress}</Text>}
         </View>:null}
 
-        {profile?.post !== "Housekeeping Staff"?<View>
+        {profile?.post !== "Housekeeping Staff"?<View onLayout={(e) => { fieldPositionsRef.current.customerPhoneNumber = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerPhoneNumber')}>
         <TextInput
           label="Mobile Number"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
           keyboardType="phone-pad"
+          onFocus={() => handleFieldTouch('customerPhoneNumber')}
+          onTouchStart={() => handleFieldTouch('customerPhoneNumber')}
           onChangeText={handleChange('customerPhoneNumber')}
           onBlur={handleBlur('customerPhoneNumber')}
           value={values.customerPhoneNumber}
@@ -467,11 +721,13 @@ Housekeeping staff do not have permission to add guests.
          {touched.customerPhoneNumber && errors.customerPhoneNumber && <Text style={{ color: 'red', marginLeft: 12 }}>{errors.customerPhoneNumber}</Text>}
         </View>:null}
 
-       {values.customerPhoneNumber?.trim().length > 0? <View>
+       {values.customerPhoneNumber?.trim().length > 0? <View onLayout={(e) => { fieldPositionsRef.current.customerEmail = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerEmail')}>
         <TextInput
           label="Email"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('customerEmail')}
+          onTouchStart={() => handleFieldTouch('customerEmail')}
           onChangeText={handleChange('customerEmail')}
           onBlur={handleBlur('customerEmail')}
           value={values.customerEmail}
@@ -479,11 +735,13 @@ Housekeeping staff do not have permission to add guests.
          {touched.customerEmail && errors.customerEmail && <Text style={{ color: 'red', marginLeft: 12 }}>{errors.customerEmail}</Text>}
         </View>:null}
       
-        {values.customerPhoneNumber?.trim().length > 0?<View>
+        {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.customerCity = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerCity')}>
         <TextInput
           label="City"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('customerCity')}
+          onTouchStart={() => handleFieldTouch('customerCity')}
           onChangeText={handleChange('customerCity')}
           onBlur={handleBlur('customerCity')}
           value={values.customerCity}
@@ -492,9 +750,9 @@ Housekeeping staff do not have permission to add guests.
         </View>:null}
 
         {values.customerPhoneNumber?.trim().length > 0 && (
-  <View style={{ width: screenWidth * 0.75, marginBottom: 10, marginTop: 5 }}>
-
-    <Dropdown
+  <View onLayout={(e) => { fieldPositionsRef.current.customerIdProof = e.nativeEvent.layout.y; }} style={{ width: screenWidth * 0.75, marginBottom: 10, marginTop: 5 }}>
+    {/* //normala wala */}
+    {/* <Dropdown
       label="ID Type"
       options={documentList}
       onSelect={(itemValue) =>
@@ -502,8 +760,25 @@ Housekeeping staff do not have permission to add guests.
       }
       value={values.customerIdProof}
       mode="outlined"
-    />
+    /> */}
+<Dropdown
+  label="ID Type"
+  options={documentList}
+  onSelect={(itemValue) => {
+    setFieldValue("customerIdProof", itemValue);
+    setFieldValue("customerIdDetails", "");
 
+    dispatch(
+      voiceCheckinActions.idTypeSelected({
+        guestType: "primary",
+        field: "customerIdProof",
+        value: itemValue,
+      })
+    );
+  }}
+  value={values.customerIdProof}
+  mode="outlined"
+/>
     {touched.customerIdProof && errors.customerIdProof && (
       <Text style={{ color: 'red', marginLeft: 5 }}>
         {errors.customerIdProof}
@@ -514,12 +789,14 @@ Housekeeping staff do not have permission to add guests.
 )}
 
 {values.customerIdProof !== '' && (
-  <View>
+  <View onLayout={(e) => { fieldPositionsRef.current.customerIdDetails = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerIdDetails', null, values.customerIdProof)}>
     <TextInput
       label={`${values.customerIdProof} Details`}
       mode="outlined"
       style={{ width: screenWidth * 0.75, marginBottom: 10 }}
       keyboardType="default"
+      onFocus={() => handleFieldTouch('customerIdDetails', null, values.customerIdProof)}
+      onTouchStart={() => handleFieldTouch('customerIdDetails', null, values.customerIdProof)}
       onChangeText={(text) => {
         setFieldValue('customerIdDetails', text)
       }}
@@ -535,13 +812,20 @@ Housekeeping staff do not have permission to add guests.
 )}
 
 
-        {values.customerPhoneNumber?.trim().length > 0?<View>
+        {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.totalCustomer = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('totalCustomer')}>
         <TextInput
           label="Number of Guests"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
-          keyboardType="phone-pad"
+                    keyboardType="phone-pad"
+          onFocus={() => {
+            guestCountDispatchedRef.current = false;
+            handleFieldTouch('totalCustomer');
+            dispatch(voiceCheckinActions.pauseForManualSelection());
+          }}
+          onTouchStart={() => handleFieldTouch('totalCustomer')}
           onChangeText={(text) => {
+            guestCountDispatchedRef.current = false;
             handleChange('totalCustomer')(text);
         
             const count = parseInt(text || "0");
@@ -549,16 +833,68 @@ Housekeeping staff do not have permission to add guests.
             if (count > 1) {
               const existing = values.extraCustomers || [];
 
-    const newArr = Array.from({ length: count - 1 }, (_, i) => ({
-      customerName: existing[i]?.customerName || "",
-      customerAddress: existing[i]?.customerAddress || "",
-      customerPhoneNumber: existing[i]?.customerPhoneNumber || "",
-      customerIdProof: existing[i]?.customerIdProof || "",
-      customerIdDetails: existing[i]?.customerIdDetails || "",
-    }));
+              const newArr = Array.from({ length: count - 1 }, (_, i) => ({
+                customerName: existing[i]?.customerName || "",
+                customerAddress: existing[i]?.customerAddress || "",
+                customerPhoneNumber: existing[i]?.customerPhoneNumber || "",
+                customerIdProof: existing[i]?.customerIdProof || "",
+                customerIdDetails: existing[i]?.customerIdDetails || "",
+              }));
               setFieldValue("extraCustomers", newArr);
             } else {
               setFieldValue("extraCustomers", []);
+            }
+
+            if (guestCountTimerRef.current) {
+              clearTimeout(guestCountTimerRef.current);
+            }
+
+            const cleanText = String(text || "").trim();
+            const num = Number(cleanText);
+
+            if (cleanText !== "" && Number.isInteger(num) && num >= 1 && num <= 10) {
+              if (num >= 2 && num <= 10) {
+                guestCountDispatchedRef.current = true;
+                Keyboard.dismiss();
+                dispatch(voiceCheckinActions.totalGuestsEntered(cleanText));
+                dispatch(voiceCheckinActions.resumeAfterManualSelection());
+              } else if (num === 1) {
+                guestCountTimerRef.current = setTimeout(() => {
+                  if (guestCountDispatchedRef.current) return;
+                  guestCountDispatchedRef.current = true;
+                  Keyboard.dismiss();
+                  dispatch(voiceCheckinActions.totalGuestsEntered("1"));
+                  dispatch(voiceCheckinActions.resumeAfterManualSelection());
+                }, 800);
+              }
+            }
+          }}
+          onEndEditing={() => {
+            if (guestCountTimerRef.current) {
+              clearTimeout(guestCountTimerRef.current);
+            }
+            if (guestCountDispatchedRef.current) return;
+            const count = String(values.totalCustomer || "").trim();
+            const num = Number(count);
+            if (count !== "" && Number.isInteger(num) && num >= 1 && num <= 10) {
+              guestCountDispatchedRef.current = true;
+              Keyboard.dismiss();
+              dispatch(voiceCheckinActions.totalGuestsEntered(count));
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
+            }
+          }}
+          onSubmitEditing={() => {
+            if (guestCountTimerRef.current) {
+              clearTimeout(guestCountTimerRef.current);
+            }
+            if (guestCountDispatchedRef.current) return;
+            const count = String(values.totalCustomer || "").trim();
+            const num = Number(count);
+            if (count !== "" && Number.isInteger(num) && num >= 1 && num <= 10) {
+              guestCountDispatchedRef.current = true;
+              Keyboard.dismiss();
+              dispatch(voiceCheckinActions.totalGuestsEntered(count));
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
             }
           }}
           onBlur={handleBlur('totalCustomer')}
@@ -585,82 +921,137 @@ Housekeeping staff do not have permission to add guests.
     errors.extraCustomers?.[index]?.customerAadharNumber;
 
   return (
-    <View key={index} style={{ marginTop: 15 }}>
+    <View
+      key={index}
+      onLayout={(e) => {
+        extraGuestContainerYRef.current[index] = e.nativeEvent.layout.y;
+      }}
+      style={{ marginTop: 15 }}
+    >
 
       <Text style={{ fontWeight: "bold", marginBottom: 5 }}>
         Extra Guest {index + 1}
       </Text>
 
       {/* ✅ NAME */}
+      <View
+        onLayout={(e) => {
+          extraFieldPositionsRef.current[`${index}_customerName`] =
+            e.nativeEvent.layout.y;
+        }}
+      >
       <TextInput
         label={`Full Name ${index + 1}`}
         mode="outlined"
         style={{ width: screenWidth * 0.75, marginBottom: 5 }}
         value={values.extraCustomers[index].customerName}
+        onFocus={() => handleFieldTouch('customerName', index)}
+        onTouchStart={() => handleFieldTouch('customerName', index)}
         onChangeText={(text) =>
           setFieldValue(`extraCustomers[${index}].customerName`, text)
         }
 
       />
+      </View>
       {nameError && <Text style={{ color: "red" }}>{errors.extraCustomers[index].customerName}</Text>}
 
       {/* ✅ ADDRESS */}
+      <View
+        onLayout={(e) => {
+          extraFieldPositionsRef.current[`${index}_customerAddress`] =
+            e.nativeEvent.layout.y;
+        }}
+      >
       <TextInput
         label={`Address ${index + 1}`}
         mode="outlined"
         style={{ width: screenWidth * 0.75, marginBottom: 5 }}
         value={values.extraCustomers[index].customerAddress}
+        onFocus={() => handleFieldTouch('customerAddress', index)}
+        onTouchStart={() => handleFieldTouch('customerAddress', index)}
         onChangeText={(text) =>
           setFieldValue(`extraCustomers[${index}].customerAddress`, text)
         }
       />
+      </View>
       {addressError && <Text style={{ color: "red" }}>{errors.extraCustomers[index].customerAddress}</Text>}
 
       {/* ✅ PHONE */}
+      <View
+        onLayout={(e) => {
+          extraFieldPositionsRef.current[`${index}_customerPhoneNumber`] =
+            e.nativeEvent.layout.y;
+        }}
+      >
       <TextInput
         label={`Mobile Number ${index + 1}`}
         mode="outlined"
         keyboardType="phone-pad"
         style={{ width: screenWidth * 0.75, marginBottom: 5 }}
         value={values.extraCustomers[index].customerPhoneNumber}
+        onFocus={() => handleFieldTouch('customerPhoneNumber', index)}
+        onTouchStart={() => handleFieldTouch('customerPhoneNumber', index)}
         onChangeText={(text) =>
           setFieldValue(`extraCustomers[${index}].customerPhoneNumber`, text)
         }
       />
+      </View>
       {phoneError && <Text style={{ color: "red" }}>{errors.extraCustomers[index].customerPhoneNumber}</Text>}
 
-<View style={{ width: screenWidth * 0.75, marginBottom: 10 ,marginTop:5 }}>
-<Dropdown
-  label="ID Type"
-  options={documentList}
-  onSelect={(itemValue) => {
-    setFieldValue(
-      `extraCustomers[${index}].customerIdProof`,
-      itemValue
-    );
-
-    setFieldValue(
-      `extraCustomers[${index}].customerIdDetails`,
-      ""
-    );
+<View
+  onLayout={(e) => {
+    extraFieldPositionsRef.current[`${index}_customerIdProof`] =
+      e.nativeEvent.layout.y;
   }}
-  value={values.extraCustomers[index].customerIdProof}
-  mode="outlined"
-/>
+  style={{ width: screenWidth * 0.75, marginBottom: 10, marginTop: 5 }}
+>
+  <Dropdown
+    label="ID Type"
+    options={documentList}
+    onSelect={(itemValue) => {
+      setFieldValue(
+        `extraCustomers[${index}].customerIdProof`,
+        itemValue
+      );
 
- 
+      setFieldValue(
+        `extraCustomers[${index}].customerIdDetails`,
+        ""
+      );
+
+      dispatch(
+        voiceCheckinActions.idTypeSelected({
+          guestType: "extra",
+          index,
+          field: "customerIdProof",
+          value: itemValue,
+        })
+      );
+    }}
+    value={values.extraCustomers[index].customerIdProof}
+    mode="outlined"
+  />
 </View>
 
 {values.extraCustomers[index].customerIdProof !== '' && (
+  <View
+    onLayout={(e) => {
+      extraFieldPositionsRef.current[`${index}_customerIdDetails`] =
+        e.nativeEvent.layout.y;
+    }}
+  >
   <TextInput
     label={`${values.extraCustomers[index].customerIdProof} Details`}
     mode="outlined"
     style={{ width: screenWidth * 0.75, marginBottom: 10 }}
     value={values.extraCustomers[index].customerIdDetails}
+    onFocus={() => handleFieldTouch('customerIdDetails', index, values.extraCustomers[index]?.customerIdProof)}
+    onTouchStart={() => handleFieldTouch('customerIdDetails', index, values.extraCustomers[index]?.customerIdProof)}
     onChangeText={(text) =>
       setFieldValue(`extraCustomers[${index}].customerIdDetails`, text)
     }
   />
+  </View>
 )}
 
     </View>
@@ -668,11 +1059,13 @@ Housekeeping staff do not have permission to add guests.
 })}
 
 
-        {values.customerPhoneNumber?.trim().length > 0?<View>
+        {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.relation = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('relation')}>
         <TextInput
           label="Relation"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('relation')}
+          onTouchStart={() => handleFieldTouch('relation')}
           onChangeText={handleChange('relation')}
           onBlur={handleBlur('relation')}
           value={values.relation}
@@ -681,11 +1074,13 @@ Housekeeping staff do not have permission to add guests.
           {/* {touched.relation && errors.relation && <Text style={{ color: 'red', marginLeft: 12 }}>{errors.relation}</Text>} */}
         </View>:null}
 
-        {values.customerPhoneNumber?.trim().length > 0?<View>
+        {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.customerOccupation = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerOccupation')}>
         <TextInput
           label="Occupation"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('customerOccupation')}
+          onTouchStart={() => handleFieldTouch('customerOccupation')}
           onChangeText={handleChange('customerOccupation')}
           onBlur={handleBlur('customerOccupation')}
           value={values.customerOccupation}
@@ -694,11 +1089,13 @@ Housekeeping staff do not have permission to add guests.
          <Text style={{ textAlign:'right' }}>Not Mandatory</Text>
         </View>:null}
        
-        {values.customerPhoneNumber?.trim().length > 0?<View>
+        {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.customerDestination = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('customerDestination')}>
         <TextInput
           label="Destination"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('customerDestination')}
+          onTouchStart={() => handleFieldTouch('customerDestination')}
           onChangeText={handleChange('customerDestination')}
           onBlur={handleBlur('customerDestination')}
           value={values.customerDestination}
@@ -709,11 +1106,13 @@ Housekeeping staff do not have permission to add guests.
               
 
    
-        {values.customerPhoneNumber?.trim().length > 0?<View>
+        {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.reasonToStay = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('reasonToStay')}>
         <TextInput
           label="Purpose of Visit"
           mode="outlined"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('reasonToStay')}
+          onTouchStart={() => handleFieldTouch('reasonToStay')}
           onChangeText={handleChange('reasonToStay')}
           onBlur={handleBlur('reasonToStay')}
           value={values.reasonToStay}
@@ -722,9 +1121,14 @@ Housekeeping staff do not have permission to add guests.
          <Text style={{ textAlign:'right' }}>Not Mandatory</Text>
         </View>:null}
       
-       {values.customerPhoneNumber?.trim().length > 0?<View >
+       {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.checkInDate = e.nativeEvent.layout.y; }}>
       {/* Date Field */}
-      <Pressable onPress={() => setShowDatePicker(true)}>
+      <Pressable
+  onPress={() => {
+    dispatch(voiceCheckinActions.pauseForManualSelection());
+    setShowDatePicker(true);
+  }}
+>
         <TextInput
           label="Check In Date"
           mode="outlined"
@@ -740,8 +1144,14 @@ Housekeeping staff do not have permission to add guests.
 )}
     </View>:null}
   
-      {values.customerPhoneNumber?.trim().length > 0?<View>
-  <Pressable onPress={() => setShowTimePicker(true)} style={{ marginTop: 10 }}>
+      {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.checkInTime = e.nativeEvent.layout.y; }}>
+        <Pressable
+  onPress={() => {
+    dispatch(voiceCheckinActions.pauseForManualSelection());
+    setShowTimePicker(true);
+  }}
+  style={{ marginTop: 10 }}
+>
         <TextInput
           label="Check In Time"
           mode="outlined"
@@ -774,8 +1184,22 @@ Housekeeping staff do not have permission to add guests.
           mode="date"
           onChange={(event, selectedDate) => {
             setShowDatePicker(false);
-            if (selectedDate) {
-              setFieldValue("checkInDate", selectedDate.toLocaleDateString("en-GB"));
+          
+            if (selectedDate && event?.type !== "dismissed") {
+              setFieldValue(
+                "checkInDate",
+                selectedDate.toLocaleDateString("en-GB")
+              );
+          
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
+          
+              dispatch(
+                voiceCheckinActions.pickerSelected({
+                  field: "checkInDate",
+                })
+              );
+            } else {
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
             }
           }}
         />
@@ -788,9 +1212,22 @@ Housekeeping staff do not have permission to add guests.
           mode="time"
           onChange={(event, selectedCheckInTime) => {
             setShowTimePicker(false);
-            if (selectedCheckInTime) {
-              // ✅ Store as Date object in Formik
-              setFieldValue("checkInTime", selectedCheckInTime.toISOString());
+          
+            if (selectedCheckInTime && event?.type !== "dismissed") {
+              setFieldValue(
+                "checkInTime",
+                selectedCheckInTime.toISOString()
+              );
+          
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
+          
+              dispatch(
+                voiceCheckinActions.pickerSelected({
+                  field: "checkInTime",
+                })
+              );
+            } else {
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
             }
           }}
         />
@@ -802,8 +1239,22 @@ Housekeeping staff do not have permission to add guests.
           mode="date"
           onChange={(event, selectedOutDate) => {
             setShowDatesPicker(false);
-            if (selectedOutDate) {
-              setFieldValue("checkOutDate", selectedOutDate.toLocaleDateString("en-GB"));
+          
+            if (selectedOutDate && event?.type !== "dismissed") {
+              setFieldValue(
+                "checkOutDate",
+                selectedOutDate.toLocaleDateString("en-GB")
+              );
+          
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
+          
+              dispatch(
+                voiceCheckinActions.pickerSelected({
+                  field: "checkOutDate",
+                })
+              );
+            } else {
+              dispatch(voiceCheckinActions.resumeAfterManualSelection());
             }
           }}
         />
@@ -816,16 +1267,34 @@ Housekeeping staff do not have permission to add guests.
         mode="time"
         onChange={(event, personalSelectedCheckOutTime) => {
           setShowTimesPicker(false);
-          if (personalSelectedCheckOutTime) {
-            // ✅ Store as Date object in Formik
-            setFieldValue("personalCheckOutTime", personalSelectedCheckOutTime.toISOString());
+        
+          if (personalSelectedCheckOutTime && event?.type !== "dismissed") {
+            setFieldValue(
+              "personalCheckOutTime",
+              personalSelectedCheckOutTime.toISOString()
+            );
+        
+            dispatch(voiceCheckinActions.resumeAfterManualSelection());
+        
+            dispatch(
+              voiceCheckinActions.pickerSelected({
+                field: "personalCheckOutTime",
+              })
+            );
+          } else {
+            dispatch(voiceCheckinActions.resumeAfterManualSelection());
           }
         }}
         />
       )}
 
-         {values.customerPhoneNumber?.trim().length > 0?<View >
-      <Pressable onPress={() => setShowDatesPicker(true)}>
+         {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.checkOutDate = e.nativeEvent.layout.y; }}>
+          <Pressable
+  onPress={() => {
+    dispatch(voiceCheckinActions.pauseForManualSelection());
+    setShowDatesPicker(true);
+  }}
+>
         <TextInput
           label="Check Out Date"
           mode="outlined"
@@ -843,8 +1312,11 @@ Housekeeping staff do not have permission to add guests.
     </View>:null}
     
     {values.customerPhoneNumber?.trim().length > 0 ? (
-  <View>
-    <Pressable onPress={() => setShowTimesPicker(true)} style={{ marginTop: 10 }}>
+  <View onLayout={(e) => { fieldPositionsRef.current.personalCheckOutTime = e.nativeEvent.layout.y; }}>
+    <Pressable   onPress={() => {
+    dispatch(voiceCheckinActions.pauseForManualSelection());
+    setShowTimesPicker(true);
+  }} style={{ marginTop: 10 }}>
       <TextInput
         label="Personal Check Out Time"
         mode="outlined"
@@ -885,12 +1357,14 @@ Housekeeping staff do not have permission to add guests.
         />
       
       </View>:null}
-      {values.customerPhoneNumber?.trim().length > 0?<View>
+      {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.totalPayment = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('totalPayment')}>
         <TextInput
           label="Total Amount"
           mode="outlined"
           keyboardType="phone-pad"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('totalPayment')}
+          onTouchStart={() => handleFieldTouch('totalPayment')}
           // onChangeText={handleChange('totalPayment')}
           onChangeText={(text) => {
             handleChange('totalPayment')(text);
@@ -908,12 +1382,14 @@ Housekeeping staff do not have permission to add guests.
           {touched.totalPayment && errors.totalPayment && <Text style={{ color: 'red', marginLeft: 12 }}>{errors.totalPayment}</Text>}
         </View>:null}
 
-        {values.customerPhoneNumber?.trim().length > 0?<View>
+        {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.paymentPaid = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch('paymentPaid')}>
         <TextInput
           label="Amount Paid"
           mode="outlined"
           keyboardType="phone-pad"
           style={{ width: screenWidth * 0.75, marginBottom: 10 }}
+          onFocus={() => handleFieldTouch('paymentPaid')}
+          onTouchStart={() => handleFieldTouch('paymentPaid')}
           onChangeText={(text) => {
             handleChange('paymentPaid')(text);
           
@@ -971,16 +1447,26 @@ Housekeeping staff do not have permission to add guests.
       </Text>
     )}
   </View>:null}
-        {values.customerPhoneNumber?.trim().length > 0 && !filterCustomerObj?.customerSignature ? (
-  <View>
-    <Pressable onPress={() => setShowSignaturePad(true)}>
+  {values.customerPhoneNumber?.trim().length > 0 && !filterCustomerObj?.customerSignature ? (
+  <View onLayout={(e) => { fieldPositionsRef.current.customerSignature = e.nativeEvent.layout.y; }}>
+<Pressable
+  onPress={() => {
+    Keyboard.dismiss();
+
+    if (voiceAssistantUI?.modalOpened) {
+      dispatch(voiceCheckinActions.pauseForManualSelection());
+    }
+
+    setShowSignaturePad(true);
+  }}
+>
       <TextInput
         label="Customer Signature"
         mode="outlined"
         style={{ width: screenWidth * 0.75, marginBottom: 10 }}
         value={values.customerSignature ? "Signature Captured" : ""}
-        editable={false} // ab bas display ke liye hai, typing block ho gayi
-        pointerEvents="none" // ✅ isse pressable ke through click hoga
+        editable={false}
+        pointerEvents="none"
       />
     </Pressable>
     {touched.customerSignature && errors.customerSignature && (
@@ -990,53 +1476,141 @@ Housekeeping staff do not have permission to add guests.
     )}
   </View>
 ) : null}
-    
- 
+
 {showSignaturePad && (
   <View
     style={{
-      height: 250,
-      width: screenWidth * 0.9,
+      height: 260,
+      width: screenWidth * 0.75,
       borderWidth: 2,
       borderColor: "#ccc",
+      borderRadius: 6,
+      backgroundColor: "#fff",
+      paddingBottom: 8,
     }}
   >
-    <SignatureScreen
-      ref={ref}
-      onOK={(sig) => {
-        setFieldValue("customerSignature", sig);
-        setShowSignaturePad(false); // ✅ Save ke baad pad hide
-      }}
-      onClear={() => setFieldValue("customerSignature", "")}
-      onBegin={() => setScrollEnabled(false)}
-      onEnd={() => {
-        setScrollEnabled(true);
-        ref.current.readSignature(); // ye trigger karega onOK
-      }}
-      autoClear={false}
-      
-      descriptionText="Apna Signature yaha karein"
-      webStyle={`
-        .m-signature-pad--footer {display: none; margin: 0px;}
-        body,html {width: 100%; height: 100%; margin: 0; padding: 0;}
-        .m-signature-pad {box-shadow: none; border: none; border-radius: 0;}
-      `}
-    />
+    <View
+      style={{ flex: 1, width: "100%" }}
+      onTouchStart={() => setScrollEnabled(false)}
+      onTouchEnd={() => setScrollEnabled(true)}
+      onTouchCancel={() => setScrollEnabled(true)}
+    >
+      <SignatureScreen
+        key={signaturePadKey}
+        ref={ref}
+        androidLayerType="hardware"
+        nestedScrollEnabled={true}
+        penColor="#000000"
+        backgroundColor="#ffffff"
+        onOK={(sig) => {
+          setFieldValue("customerSignature", sig);
+          setShowSignaturePad(false);
+          setScrollEnabled(true);
 
-    <View style={{ flexDirection: "row", justifyContent: "center" }}>
+          if (voiceAssistantUI?.modalOpened) {
+            dispatch(voiceCheckinActions.resumeAfterManualSelection());
+          }
+        }}
+        onClear={() => {
+          setFieldValue("customerSignature", "");
+        }}
+        onBegin={() => {
+          setScrollEnabled(false);
+        }}
+        onEnd={() => {
+          setScrollEnabled(true);
+        }}
+        onError={(error) => {
+          setScrollEnabled(true);
+          console.log("Signature canvas error:", error);
+        }}
+        webviewProps={{
+          overScrollMode: "never",
+          scrollEnabled: false,
+          injectedJavaScript: `
+            (function() {
+              function ensureCanvasReady() {
+                if (typeof resizeCanvas === 'function' && typeof canvas !== 'undefined' && canvas && canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+                  var ratio = Math.max(window.devicePixelRatio || 1, 1);
+                  if (canvas.width === 0 || canvas.height === 0 || Math.abs(canvas.width - canvas.clientWidth * ratio) > 2) {
+                    resizeCanvas();
+                  }
+                }
+              }
+              ensureCanvasReady();
+              setTimeout(ensureCanvasReady, 150);
+              window.addEventListener('resize', ensureCanvasReady);
+            })();
+            true;
+          `,
+        }}
+        autoClear={false}
+        descriptionText="Apna Signature yaha karein"
+        webStyle={`
+          .m-signature-pad--footer {
+            display: none;
+            margin: 0px;
+          }
+
+          body, html {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            background-color: #ffffff;
+          }
+
+          .m-signature-pad {
+            box-shadow: none;
+            border: none;
+            border-radius: 0;
+          }
+
+          .m-signature-pad--body {
+            border: none;
+          }
+
+          .m-signature-pad--body canvas {
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+          }
+        `}
+      />
+    </View>
+
+    <View
+      style={{
+        flexDirection: "row",
+        justifyContent: "center",
+        gap: 10,
+        marginTop: 9,
+      }}
+    >
       <Button
         mode="outlined"
         onPress={() => {
-          ref.current.clearSignature();
+          ref.current?.clearSignature();
           setFieldValue("customerSignature", "");
         }}
-        style={{ marginBottom: 10, width: 90, marginTop: 9 }}
       >
         Clear
       </Button>
+
+      <Button
+        mode="contained"
+        onPress={() => {
+          ref.current?.readSignature();
+        }}
+      >
+        Save
+      </Button>
+
+    
     </View>
   </View>
 )}
+     
       </ScrollView>
       :
       <ScrollView 
@@ -1278,9 +1852,18 @@ Housekeeping staff do not have permission to add guests.
                       }}
                       buttonColor="#6C757D"
                       onPress={() => {
-                        setShowAlert(false)
-                        dispatch(passDataObjSliceAcions.passDataObj({}))
+                        setShowAlert(false);
+                        dispatch(passDataObjSliceAcions.passDataObj({}));
                         formikRef.current?.resetForm(); // Form reset
+                        setShowSignaturePad(false);
+                        setScrollEnabled(true);
+                        setSignaturePadKey((prev) => prev + 1);
+                        ref.current?.clearSignature();
+                        Speech.stop();
+                        dispatch(voiceCheckinActions.resetVoiceCheckin());
+                        if (voiceAssistantUI?.modalOpened) {
+                          dispatch(voiceToggleActions.closeVoiceAssist());
+                        }
                       }}
                     >
   {profile?.post === "Housekeeping Staff"?'Close':'Cancel'}
@@ -1303,8 +1886,17 @@ Housekeeping staff do not have permission to add guests.
                       }}
                       buttonColor="#6C757D"
                       onPress={() => {
-                        setShowAlert(false)
+                        setShowAlert(false);
                         formikRef.current?.resetForm(); // Form reset
+                        setShowSignaturePad(false);
+                        setScrollEnabled(true);
+                        setSignaturePadKey((prev) => prev + 1);
+                        ref.current?.clearSignature();
+                        Speech.stop();
+                        dispatch(voiceCheckinActions.resetVoiceCheckin());
+                        if (voiceAssistantUI?.modalOpened) {
+                          dispatch(voiceToggleActions.closeVoiceAssist());
+                        }
                       }}
                     >
    {profile?.post === "Housekeeping Staff"?'Close':'Cancel'}

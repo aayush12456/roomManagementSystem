@@ -39,3 +39,7 @@ yarn-error.*
 
 android/
 src/components/common/skeletonCard/
+
+.env
+.env.*
+!.env.example

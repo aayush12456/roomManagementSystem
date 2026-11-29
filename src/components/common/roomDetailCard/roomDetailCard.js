@@ -18,7 +18,7 @@ import MaintenanceModal from "../maintenanceModal/maintenanceModal";
 import { getMessageNotifyAsync } from "../../../Redux/Slice/getMessageNotifySlice/getMessageNotifySlice";
 import { planScreenActions } from "../../../Redux/Slice/planScreenSlice/planScreenSlice";
 import { BASE_URL } from "../../../Redux/axios/config";
-
+import { voiceCheckinActions } from "../../../Redux/Slice/voiceCheckinSlice/voiceCheckinSlice";
 
 const socket = io.connect(BASE_URL);
 const RoomDetailCard = ({ roomTitle, roomDetails, currentDate, profile,onFloorDeleted,notifyTokenArray,
@@ -30,6 +30,7 @@ const RoomDetailCard = ({ roomTitle, roomDetails, currentDate, profile,onFloorDe
   const navigation = useNavigation();
  
   const [showAlert, setShowAlert] = useState(false);
+  const voiceRoomOpeningRef = useRef(false);
   const [selectedRoomId, setSelectedRoomId] = useState(null);
   const [customerObj, setCustomerObj] = useState({});
   const [mainCleanObj,setMainCleanObj]=useState({})
@@ -61,6 +62,10 @@ const RoomDetailCard = ({ roomTitle, roomDetails, currentDate, profile,onFloorDe
     (state) => state.getHotelDetails.getHotelDetailsObj.hotelObj
   );
 
+const voiceRoomRequest = useSelector(
+  (state) => state.voiceCheckin.roomRequest
+);
+  
   const finalDate = new Date();
   const todayDate = finalDate.toLocaleDateString("en-GB");
 
@@ -222,6 +227,105 @@ const RoomDetailCard = ({ roomTitle, roomDetails, currentDate, profile,onFloorDe
     setFloors(convertFloorName(roomTitle));
     setRoomNo(num);
   };
+//voice command
+useEffect(() => {
+  if (!voiceRoomRequest || !roomDetails) return;
+
+  const requestedRoomNo = String(voiceRoomRequest)
+    .replace(/^R-/i, "")
+    .trim();
+
+  const matchedRoom = Object.values(roomDetails).find(
+    (room) =>
+      String(room?.number).trim() === requestedRoomNo
+  );
+
+  if (!matchedRoom) return;
+
+  const today = moment(todayDate, "DD/MM/YYYY");
+  const current = moment(currentDate, "DD/MM/YYYY");
+  const isMatched = customerArray?.some(
+    (cust) => cust.roomId === matchedRoom._id
+  );
+  const isRoomBooked = customerArray
+    ?.filter(
+      (cust) =>
+        !(
+          current.isAfter(moment(cust.checkOutDate, "DD/MM/YYYY")) &&
+          cust.roomId === matchedRoom._id
+        )
+    )
+    ?.some(
+      (cust) =>
+        cust.roomId === matchedRoom._id &&
+        today.isBetween(
+          moment(cust.checkInDate, "DD/MM/YYYY"),
+          moment(cust.checkOutDate, "DD/MM/YYYY"),
+          undefined,
+          "[]"
+        )
+    );
+  const isAdvanceMatched = customerArrayAdvance?.some(
+    (cust) =>
+      cust.roomId === matchedRoom._id && cust.selectedDate === currentDate
+  );
+
+  const isAlreadyBooked =
+    (isAdvanceMatched && todayDate !== currentDate) ||
+    (isMatched && todayDate === currentDate) ||
+    isRoomBooked;
+
+  if (isAlreadyBooked) {
+    dispatch(voiceCheckinActions.requestRoom(null));
+    dispatch(
+      voiceCheckinActions.setRoomValidationError({
+        type: "ALREADY_BOOKED",
+        roomNo: matchedRoom.number,
+      })
+    );
+    return;
+  }
+
+  voiceRoomOpeningRef.current = true;
+
+  dispatch(voiceCheckinActions.requestRoom(null));
+
+  roomClickHandler(
+    matchedRoom._id,
+    matchedRoom.roomType,
+    `R-${matchedRoom.number}`
+  );
+}, [voiceRoomRequest, roomDetails]);
+
+useEffect(() => {
+  if (showAlert && voiceRoomOpeningRef.current) {
+    dispatch(
+      voiceCheckinActions.roomModalOpened({
+        roomId: selectedRoomId,
+        roomNo,
+        roomType,
+        floor: floors,
+      })
+    );
+
+    voiceRoomOpeningRef.current = false;
+  }
+
+  if (advanceAlert || maintainAlert) {
+    voiceRoomOpeningRef.current = false;
+  }
+}, [
+  showAlert,
+  advanceAlert,
+  maintainAlert,
+  selectedRoomId,
+  roomNo,
+  roomType,
+  floors,
+  dispatch,
+]);
+//end
+
 
   const addRoomHandler = (roomTitle) => {
     setSelectFloor(roomTitle);

@@ -26,6 +26,8 @@ import contactUsSlice from "../Slice/contactUsSlice/contactUsSlice"
 import replyMailSlice from "../Slice/replyMailSlice/replyMailSlice"
 import adminAccessSlice from "../Slice/adminAccessSlice/adminAccessSlice"
 import passCollageNameSlice from "../Slice/passCollageNameSlice/passCollageNameSlice"
+import voiceToggleSlice from "../Slice/voiceToggleSlice/voiceToggleSlice"
+import voiceCheckinSlice from "../Slice/voiceCheckinSlice/voiceCheckinSlice"
 const store=configureStore({
     reducer:{
         hotelRegisterData:hotelRegisterSlice,
@@ -54,7 +56,9 @@ const store=configureStore({
         contactUs:contactUsSlice,
         replyMail:replyMailSlice,
         adminAccess:adminAccessSlice,
-        collageName:passCollageNameSlice
+        collageName:passCollageNameSlice,
+        voiceToggle:voiceToggleSlice,
+        voiceCheckin:voiceCheckinSlice
     }
 })
 export default store

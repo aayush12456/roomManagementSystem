@@ -61,7 +61,7 @@ const ProfilePage=({profile,allStaffOwner,hotelIds,notifyTokenArray,planStatus,h
           },[hotelIds])
 
 const paymentActiveSelector=useSelector((state)=>state.getPaymentActive.getPaymentActiveObj)
-console.log('pay active in funal',paymentActiveSelector)
+// console.log('pay active in funal',paymentActiveSelector)
 
     const renderScene = ({ route }) => {
       switch (route.key) {

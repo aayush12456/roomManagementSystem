@@ -24,14 +24,16 @@ const handleDateChange = (event, date) => {
 
   useEffect(()=>{
     if(currentDate){
-const arr=policeReport?.filter((police)=>police.checkInDate==currentDate)
+const arr = Array.isArray(policeReport)
+  ? policeReport.filter((police)=>police?.checkInDate==currentDate)
+  : [];
 setDailyReportArray(arr)
     }
   },[currentDate,policeReport])
   
   // console.log('daily report',dailyReportArray)
 
-  const occupiedRooms = dailyReportArray.length;
+  const occupiedRooms = Array.isArray(dailyReportArray) ? dailyReportArray.length : 0;
   const availableRooms = Math.max(totalRoom - occupiedRooms, 0);
 
 const occupiedPercentage = totalRoom > 0 ? ((occupiedRooms / totalRoom) * 100).toFixed(2) : "0.00";

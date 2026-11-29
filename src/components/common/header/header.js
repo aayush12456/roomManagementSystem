@@ -26,12 +26,15 @@ import axios from "axios";
 import PaymentPage from '../../../Pages/paymentPage/paymentPage';
 import TrialCountDown from '../../trialCountDown/trialCountDown';
 import { useSelector } from 'react-redux';
-import { useState } from 'react';
+import { useState,useRef } from 'react';
 import PlanScreen from '../planScreen/planScreen';
 import DeparturePage from '../../../Pages/departurePage/departurePage';
 import ArrivalPage from '../../../Pages/arrivalPage/arrivalPage';
 import DocumentScannerPage from '../../../Pages/documentScannerPage/docimentScannerPage';
 import { BASE_URL } from "../../../Redux/axios/config";
+import VoiceAssistant from '../../voiceAssistant/voiceAssistant';
+import VoiceAssistantScreen from '../../voiceAssistantScreen/voiceAssistantScreen';
+
 
 const socket = io.connect(BASE_URL)
 
@@ -39,8 +42,11 @@ const Header=({profile,allStaffPlusOwner,hotelId,profileArrays,policeReport,tota
   hotelImgFirst,hotelName,notifyTokenArray,notifyToken,setTimeEnd,planStatus})=>{
 
     const Drawer = createDrawerNavigator();
+    const drawerNavigationRef = useRef(null);
     const navigation = useNavigation();
     const planSlice=useSelector((state)=>state.planScreenData.planScreenToggle)
+    const voiceAssistSelector=useSelector((state)=>state.voiceToggle.voiceToggle)
+    console.log('voice assist',voiceAssistSelector)
     // console.log('profile is',profile)
     const paymentActiveSelector=useSelector((state)=>state.getPaymentActive.getPaymentActiveObj)
     // console.log('pay seelctor',paymentActiveSelector)
@@ -71,10 +77,44 @@ const Header=({profile,allStaffPlusOwner,hotelId,profileArrays,policeReport,tota
     }
     // console.log('is last',isLast24Hours)
 
- 
+  
+
+    const availableVoiceScreens = [
+      "ROOM_PREVIEW",
+      "PERFORMANCE_GRAPH",
+      "PROFILE",
+      "SETTINGS",
+      "NOTIFICATION",
+    
+      ...(profile?.post === "Housekeeping Staff"
+        ? []
+        : [
+            "REPORTS",
+            "DEPARTURE_LIST",
+            "TODAYS_ARRIVALS",
+            "DOCUMENT_SCANNER",
+          ]),
+    
+      ...(!profile?.post
+        ? ["HOTEL_GALLERY"]
+        : []),
+    
+      ...(
+        !profile?.post &&
+        planStatus !== "free" &&
+        paymentActiveSelector?.activeSubscription == null
+          ? ["PREMIUM"]
+          : []
+      ),
+    ];
 return (
     <>
-  {planSlice===false? <Drawer.Navigator
+    {voiceAssistSelector===false?<VoiceAssistant />:null}
+  {planSlice===false ? <Drawer.Navigator
+   screenListeners={({ navigation: drawerNavigation }) => {
+    drawerNavigationRef.current = drawerNavigation;
+    return {};
+  }}
   drawerContent={(props) => (
     <DrawerContentScrollView {...props} 
   
@@ -281,7 +321,14 @@ showsVerticalScrollIndicator={true}
     :
     <PlanScreen hotelId={hotelId} profile={profile}/> 
     
+    
     }
+      {planSlice === false && voiceAssistSelector === true ? (
+    <VoiceAssistantScreen
+      navigation={drawerNavigationRef.current}
+      availableScreens={availableVoiceScreens}
+    />
+  ) : null}
      
     </>
 )
