@@ -327,6 +327,7 @@ showsVerticalScrollIndicator={true}
     <VoiceAssistantScreen
       navigation={drawerNavigationRef.current}
       availableScreens={availableVoiceScreens}
+      profile={profile}
     />
   ) : null}
      

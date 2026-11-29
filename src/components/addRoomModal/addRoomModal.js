@@ -79,10 +79,10 @@ return (
      }}
      validationSchema={roomAdd}
      onSubmit={async(values, { resetForm }) => {
-      // if (planStatus !== "free" && paymentActiveSelector.activeSubscription==null) {
-      //   dispatch(planScreenActions.planScreenVisibleToggle())
-      //   return
-      // }
+      if (planStatus !== "free" && paymentActiveSelector.activeSubscription==null) {
+        dispatch(planScreenActions.planScreenVisibleToggle())
+        return
+      }
       if (loading) return; 
       setLoading(true); 
       // console.log("Room Added:", values);

@@ -30,6 +30,7 @@ import { voiceCheckinActions } from "../../Redux/Slice/voiceCheckinSlice/voiceCh
 const VoiceAssistantScreen = ({
   navigation,
   availableScreens = [],
+  profile = null,
 }) => {
   const dispatch = useDispatch();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -40,6 +41,9 @@ const VoiceAssistantScreen = ({
 
   const modalOpened = useSelector(
     (state) => state.voiceCheckin.modalOpened
+  );
+  const advanceModalOpened = useSelector(
+    (state) => state.voiceCheckin.advanceModalOpened
   );
 
   const idTypeSelection = useSelector(
@@ -286,6 +290,300 @@ const VoiceAssistantScreen = ({
       questionEnglish: "please tell me the ID details.",
     },
   ];
+
+  const advanceBookingFields = [
+    {
+      field: "customerName",
+      step: "waiting_advance_customerName",
+      questionHindi: "Customer ka full name bataiye.",
+      questionEnglish: "Please tell me the customer's full name.",
+    },
+    {
+      field: "customerAddress",
+      step: "waiting_advance_customerAddress",
+      questionHindi: "Customer ka address bataiye.",
+      questionEnglish: "Please tell me the customer's address.",
+    },
+    {
+      field: "customerPhoneNumber",
+      step: "waiting_advance_customerPhoneNumber",
+      questionHindi: "Customer ka mobile number bataiye.",
+      questionEnglish: "Please tell me the customer's mobile number.",
+    },
+    {
+      field: "customerEmail",
+      step: "waiting_advance_customerEmail",
+      questionHindi: "Customer ka email bataiye.",
+      questionEnglish: "Please tell me the customer's email.",
+    },
+    {
+      field: "totalPayment",
+      step: "waiting_advance_totalPayment",
+      questionHindi: "Total amount bataiye.",
+      questionEnglish: "Please tell me the total amount.",
+    },
+    {
+      field: "advancePayment",
+      step: "waiting_advance_advancePayment",
+      questionHindi: "Advance payment kitna paid hua hai?",
+      questionEnglish: "How much advance payment has been paid?",
+    },
+    {
+      field: "executiveName",
+      step: "waiting_advance_executiveName",
+      questionHindi: "Front desk executive ka name bataiye.",
+      questionEnglish: "Please tell me the front desk executive name.",
+    },
+  ];
+
+  const advanceDateRef = useRef("");
+
+  const parseSpokenDate = (text) => {
+    if (!text || typeof text !== "string") return null;
+
+    const devanagariDigits = {
+      "०": "0", "१": "1", "२": "2", "३": "3", "४": "4",
+      "५": "5", "६": "6", "७": "7", "८": "8", "९": "9",
+    };
+
+    let clean = text.trim();
+    for (const [d, a] of Object.entries(devanagariDigits)) {
+      clean = clean.split(d).join(a);
+    }
+
+    clean = clean
+      .toLowerCase()
+      .replace(/(\d+)(st|nd|rd|th)\b/gi, "$1")
+      .replace(/[,।!?]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    const formatDDMMYYYY = (dateObj) => {
+      const dd = String(dateObj.getDate()).padStart(2, "0");
+      const mm = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const yyyy = dateObj.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    };
+
+    const words = clean.split(" ");
+    if (
+      ["today", "aaj", "आज"].some((w) => words.includes(w))
+    ) {
+      return { date: formatDDMMYYYY(todayStart) };
+    }
+    if (
+      ["day after tomorrow", "parso", "parson", "परसों", "परसो"].some((w) =>
+        w.includes(" ") ? clean.includes(w) : words.includes(w)
+      )
+    ) {
+      const d = new Date(todayStart);
+      d.setDate(d.getDate() + 2);
+      return { date: formatDDMMYYYY(d) };
+    }
+    if (
+      ["tomorrow", "kal", "कल"].some((w) => words.includes(w))
+    ) {
+      const d = new Date(todayStart);
+      d.setDate(d.getDate() + 1);
+      return { date: formatDDMMYYYY(d) };
+    }
+
+    const hindiWordNums = {
+      "एक": 1, "पहली": 1, "पहला": 1,
+      "दो": 2, "दूसरी": 2, "तीन": 3, "तीसरी": 3, "चार": 4, "पांच": 5, "पाँच": 5,
+      "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10,
+      "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14, "पंद्रह": 15,
+      "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "बीस": 20,
+      "इक्कीस": 21, "बाईस": 22, "बाइस": 22, "तेईस": 23, "चौबीस": 24,
+      "पच्चीस": 25, "छब्बीस": 26, "सत्ताईस": 27, "अट्ठाईस": 28,
+      "उनतीस": 29, "तीस": 30, "इकतीस": 31,
+    };
+    const replacedTokens = words.map((tok) =>
+      tok in hindiWordNums ? String(hindiWordNums[tok]) : tok
+    );
+    clean = replacedTokens.join(" ");
+
+    const buildValidatedDate = (day, month, year) => {
+      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+      const fullYear = year < 100 ? 2000 + year : year;
+      const candidate = new Date(fullYear, month - 1, day);
+      if (
+        candidate.getFullYear() !== fullYear ||
+        candidate.getMonth() !== month - 1 ||
+        candidate.getDate() !== day
+      ) {
+        return null;
+      }
+      if (candidate < todayStart) {
+        return { error: "PAST_DATE" };
+      }
+      return { date: formatDDMMYYYY(candidate) };
+    };
+
+    const slashMatch = clean.match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/);
+    if (slashMatch) {
+      const day = parseInt(slashMatch[1], 10);
+      const month = parseInt(slashMatch[2], 10);
+      const year = slashMatch[3] ? parseInt(slashMatch[3], 10) : now.getFullYear();
+      return buildValidatedDate(day, month, year);
+    }
+
+    const monthMap = {
+      jan: 1, january: 1, "जनवरी": 1,
+      feb: 2, february: 2, "फरवरी": 2,
+      mar: 3, march: 3, "मार्च": 3,
+      apr: 4, april: 4, "अप्रैल": 4, "अप्रेल": 4,
+      may: 5, "मई": 5,
+      jun: 6, june: 6, "जून": 6,
+      jul: 7, july: 7, "जुलाई": 7,
+      aug: 8, august: 8, "अगस्त": 8,
+      sep: 9, sept: 9, september: 9, "सितंबर": 9, "सितम्बर": 9,
+      oct: 10, october: 10, "अक्टूबर": 10, "अक्तूबर": 10,
+      nov: 11, november: 11, "नवंबर": 11, "नवम्बर": 11,
+      dec: 12, december: 12, "दिसंबर": 12, "दिसम्बर": 12,
+    };
+
+    const cleanTokens = clean.split(" ");
+    let matchedMonth = null;
+    for (const t of cleanTokens) {
+      if (t in monthMap) {
+        matchedMonth = monthMap[t];
+        break;
+      }
+    }
+
+    const numTokens = cleanTokens
+      .filter((t) => /^\d+$/.test(t))
+      .map((t) => parseInt(t, 10));
+
+    if (matchedMonth && numTokens.length > 0) {
+      let day = null;
+      let year = now.getFullYear();
+      for (const n of numTokens) {
+        if (n >= 1 && n <= 31 && day === null) {
+          day = n;
+        } else if (n >= 1000) {
+          year = n;
+        }
+      }
+      if (day !== null) {
+        let res = buildValidatedDate(day, matchedMonth, year);
+        if (res?.error === "PAST_DATE" && !numTokens.some((n) => n >= 1000)) {
+          res = buildValidatedDate(day, matchedMonth, year + 1);
+        }
+        return res;
+      }
+    }
+
+    if (
+      !matchedMonth &&
+      numTokens.length === 1 &&
+      numTokens[0] >= 1 &&
+      numTokens[0] <= 31 &&
+      /\b(tarikh|tareekh|date)\b|तारीख|ता/.test(clean)
+    ) {
+      const day = numTokens[0];
+      let res = buildValidatedDate(day, now.getMonth() + 1, now.getFullYear());
+      if (res?.error === "PAST_DATE") {
+        const nextMonth = now.getMonth() + 2;
+        const yr = nextMonth > 12 ? now.getFullYear() + 1 : now.getFullYear();
+        const mo = nextMonth > 12 ? 1 : nextMonth;
+        res = buildValidatedDate(day, mo, yr);
+      }
+      return res;
+    }
+
+    if (numTokens.length >= 2) {
+      const day = numTokens[0];
+      const month = numTokens[1];
+      const year = numTokens[2] && numTokens[2] >= 1000 ? numTokens[2] : now.getFullYear();
+      return buildValidatedDate(day, month, year);
+    }
+
+    return null;
+  };
+
+  const convertFloorName = (title) => {
+    const irregulars = {
+      one: "First",
+      two: "Second",
+      three: "Third",
+      five: "Fifth",
+      eight: "Eighth",
+      nine: "Ninth",
+      twelve: "Twelfth",
+      ground: "Ground",
+    };
+    const [wordPart] = String(title || "").split(/Floor/i);
+    const lowerWord = wordPart.toLowerCase();
+    const ordinal =
+      irregulars[lowerWord] ||
+      lowerWord.charAt(0).toUpperCase() + lowerWord.slice(1) + "th";
+    return `${ordinal} Floor`;
+  };
+
+  const findMatchedFloor = (spokenText, roomMap) => {
+    if (!spokenText || !roomMap || typeof roomMap !== "object") return null;
+
+    const clean = spokenText
+      .toLowerCase()
+      .normalize("NFC")
+      .replace(/[.,!?;:'"’‘।]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const floorSynonyms = [
+      { keys: ["ground"], aliases: ["ground", "ग्राउंड", "जीरो", "zero", "0"] },
+      { keys: ["one", "first"], aliases: ["first", "1st", "one", "1", "फर्स्ट", "पहला", "पहली", "एक"] },
+      { keys: ["two", "second"], aliases: ["second", "2nd", "two", "2", "सेकंड", "दूसरा", "दूसरी", "दो"] },
+      { keys: ["three", "third"], aliases: ["third", "3rd", "three", "3", "थर्ड", "तीसरा", "तीसरी", "तीन"] },
+      { keys: ["four", "fourth"], aliases: ["fourth", "4th", "four", "4", "फोर्थ", "चौथा", "चौथी", "चार"] },
+      { keys: ["five", "fifth"], aliases: ["fifth", "5th", "five", "5", "फिफ्थ", "पांचवा", "पांचवां", "पांचवी", "पांच", "पाँच"] },
+      { keys: ["six", "sixth"], aliases: ["sixth", "6th", "six", "6", "सिक्स्थ", "छठा", "छठी", "छह", "छः"] },
+      { keys: ["seven", "seventh"], aliases: ["seventh", "7th", "seven", "7", "सेवंथ", "सातवा", "सातवां", "सातवी", "सात"] },
+      { keys: ["eight", "eighth"], aliases: ["eighth", "8th", "eight", "8", "एट्थ", "आठवा", "आठवां", "आठवी", "आठ"] },
+      { keys: ["nine", "ninth"], aliases: ["ninth", "9th", "nine", "9", "नाइंथ", "नौवा", "नौवां", "नौवी", "नौ"] },
+      { keys: ["ten", "tenth"], aliases: ["tenth", "10th", "ten", "10", "टेंथ", "दसवा", "दसवां", "दसवी", "दस"] },
+      { keys: ["eleven", "eleventh"], aliases: ["eleventh", "11th", "eleven", "11", "ग्यारहवा", "ग्यारह"] },
+      { keys: ["twelve", "twelfth"], aliases: ["twelfth", "12th", "twelve", "12", "बारहवा", "बारह"] },
+    ];
+
+    const tokens = clean.split(" ");
+    const entries = Object.entries(roomMap);
+
+    // 1. Direct match on display name or raw key
+    for (const [floorKey, floorRooms] of entries) {
+      const display = convertFloorName(floorKey).toLowerCase();
+      if (clean.includes(display) || clean.includes(floorKey.toLowerCase())) {
+        return { floorKey, floorRooms, displayName: convertFloorName(floorKey) };
+      }
+    }
+
+    // 2. Match via floor synonyms
+    for (const group of floorSynonyms) {
+      const matchedAlias = group.aliases.some((alias) =>
+        alias.includes(" ") ? clean.includes(alias) : tokens.includes(alias)
+      );
+      if (matchedAlias) {
+        const found = entries.find(([floorKey]) => {
+          const wordPart = floorKey.split(/Floor/i)[0].toLowerCase();
+          return group.keys.includes(wordPart);
+        });
+        if (found) {
+          return {
+            floorKey: found[0],
+            floorRooms: found[1],
+            displayName: convertFloorName(found[0]),
+          };
+        }
+      }
+    }
+
+    return null;
+  };
   const convertGuestCount = (text) => {
     const value = text.toLowerCase().trim();
   
@@ -877,9 +1175,31 @@ const scheduleListening = (delayMs = 450) => {
   }, [modalOpened, checkinStep]);
 
   useEffect(() => {
+    if (advanceModalOpened && checkinStep === "waiting_advance_modal") {
+      const firstField = advanceBookingFields[0];
+
+      setCheckinStep(firstField.step);
+      dispatch(
+        voiceCheckinActions.setActiveField({
+          field: firstField.field,
+        })
+      );
+
+      const reply =
+        speechLanguage === "en-IN"
+          ? firstField.questionEnglish
+          : firstField.questionHindi;
+
+      speakAndListen(reply);
+    }
+  }, [advanceModalOpened, checkinStep]);
+
+  useEffect(() => {
     if (!roomValidationError || !assistantActiveRef.current) return;
 
     const errorType = roomValidationError.type;
+    const errRoomNo = roomValidationError.roomNo;
+    const errDate = roomValidationError.date;
     dispatch(voiceCheckinActions.clearRoomValidationError());
 
     if (errorType === "ALREADY_BOOKED") {
@@ -888,6 +1208,26 @@ const scheduleListening = (delayMs = 450) => {
         speechLanguage === "en-IN"
           ? "This room is already booked. Please say an empty room number."
           : "Ye room already booked hai. Aap empty room boliye."
+      );
+      return;
+    }
+
+    if (errorType === "ADVANCE_ROOM_BOOKED") {
+      setCheckinStep("waiting_advance_room");
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? `Room ${errRoomNo} is already booked on ${errDate}. Please say another room number.`
+          : `Room number ${errRoomNo} ${errDate} ko already booked hai. Aap koi aur room number boliye.`
+      );
+      return;
+    }
+
+    if (errorType === "ALREADY_ADVANCE_BOOKED") {
+      setCheckinStep("waiting_advance_room");
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? `Room ${errRoomNo} already has an advance booking on ${errDate}. Please say another room number.`
+          : `Is date par is room mein already advance booking hai. Aap koi aur room number boliye.`
       );
     }
   }, [roomValidationError, speechLanguage, dispatch]);
@@ -1068,7 +1408,20 @@ const handleFinalTranscript = async (command, alternatives = []) => {
   const activeStep = checkinStepRef.current || checkinStep;
   const normalizedCommand = command.toLowerCase().trim();
 
-  // STEP 1: Booking command identify
+  // STEP 1: Advance Booking & Booking command identify
+  const advanceBookingKeywords = [
+    "advance booking karna",
+    "advance booking karni",
+    "advance booking karo",
+    "advance booking",
+    "advance book",
+    "एडवांस बुकिंग करना",
+    "एडवांस बुकिंग करनी",
+    "एडवांस बुकिंग करो",
+    "एडवांस बुकिंग",
+    "एडवांस बुक",
+  ];
+
   const bookingKeywords = [
     "booking karna",
     "booking karni",
@@ -1087,11 +1440,112 @@ const handleFinalTranscript = async (command, alternatives = []) => {
   ];
 
   const candidateCommands = [normalizedCommand, ...alternatives.map((alt) => String(alt || "").toLowerCase().trim())];
-  const isBookingCommand = candidateCommands.some((candidate) =>
-    bookingKeywords.some((word) => candidate.includes(word))
+  const isAdvanceBookingCommand = candidateCommands.some((candidate) =>
+    advanceBookingKeywords.some((word) => candidate.includes(word))
   );
+  const isBookingCommand =
+    !isAdvanceBookingCommand &&
+    candidateCommands.some((candidate) =>
+      bookingKeywords.some((word) => candidate.includes(word))
+    );
 
-  // STEP 2: Start Booking / Check-In flow
+  const maintenanceKeywords = [
+    "maintenance",
+    "maintenace",
+    "मेंटेनेंस",
+    "मेनटेनेंस",
+    "मेंटेनंस",
+  ];
+  const isMaintenanceCommand =
+    !isAdvanceBookingCommand &&
+    !isBookingCommand &&
+    candidateCommands.some((candidate) =>
+      maintenanceKeywords.some((word) => candidate.includes(word))
+    );
+
+  // Start Maintenance flow
+  if (isMaintenanceCommand && !activeStep) {
+    setCheckinStep("waiting_maintenance_floor");
+    speakAndListen(
+      speechLanguage === "en-IN"
+        ? "Which floor's maintenance would you like to open?"
+        : "Kaun se floor ka maintenance open karna hai?"
+    );
+    return;
+  }
+
+  // Maintenance STEP 2: Wait for Floor Name
+  if (activeStep === "waiting_maintenance_floor") {
+    const matchedFloor = findMatchedFloor(command, hotelDetailSelector?.room);
+
+    if (!matchedFloor) {
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? "This floor does not exist. Please say an existing floor name."
+          : "Ye floor exist nahi karta. Please existing floor ka naam boliye."
+      );
+      return;
+    }
+
+    if (!navigation || typeof navigation.navigate !== "function") {
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? "Unable to open maintenance page right now."
+          : "Maintenance page open nahi ho pa raha hai."
+      );
+      return;
+    }
+
+    const reply =
+      speechLanguage === "en-IN"
+        ? `Opening ${matchedFloor.displayName} Maintenance.`
+        : `${matchedFloor.displayName} Maintenance open ho raha hai.`;
+
+    setAssistantReply(reply);
+    assistantActiveRef.current = false;
+    keepSpeechOnUnmountRef.current = true;
+    clearRestartTimer();
+
+    try {
+      ExpoSpeechRecognitionModule.stop();
+    } catch (error) {}
+
+    navigation.navigate("MaintenancePage", {
+      formData: matchedFloor.floorRooms,
+      heading: `${matchedFloor.displayName} Maintenance`,
+      title: `${matchedFloor.displayName} Maintenance`,
+      titles: matchedFloor.displayName,
+      profileName: profile?.name,
+      post: profile?.post,
+    });
+
+    const speakLang = speechLanguage;
+    setTimeout(() => {
+      Speech.stop();
+      Speech.speak(reply, {
+        language: speakLang,
+      });
+    }, 250);
+
+    dispatch(voiceToggleActions.voiceAssistToggle());
+    return;
+  }
+
+  // STEP 2A: Start Advance Booking flow
+  if (isAdvanceBookingCommand && !activeStep) {
+    advanceDateRef.current = "";
+    setCheckinStep("waiting_advance_date");
+
+    const reply =
+      speechLanguage === "en-IN"
+        ? "Please tell me the advance booking date."
+        : "Please advance booking ki date bataiye.";
+
+    speakAndListen(reply);
+    return;
+  }
+
+  // STEP 2B: Start Booking / Check-In flow
   if (isBookingCommand && !activeStep) {
     setCheckinStep("waiting_room");
 
@@ -1101,6 +1555,88 @@ const handleFinalTranscript = async (command, alternatives = []) => {
         : "Please room number bataiye.";
 
     speakAndListen(reply);
+    return;
+  }
+
+  // Advance Booking STEP 2: Wait for Date
+  if (activeStep === "waiting_advance_date") {
+    const parsed = parseSpokenDate(command);
+
+    if (!parsed) {
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? "I could not understand the date. Please say the date again."
+          : "Date samajh nahi aayi. Please sahi date dobara bataiye."
+      );
+      return;
+    }
+
+    if (parsed.error === "PAST_DATE") {
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? "Please tell me today's date or a future date for advance booking."
+          : "Advance booking ke liye aaj ya aane wali date bataiye."
+      );
+      return;
+    }
+
+    advanceDateRef.current = parsed.date;
+    dispatch(voiceCheckinActions.setAdvanceDateRequest(parsed.date));
+    setCheckinStep("waiting_advance_room");
+
+    speakAndListen(
+      speechLanguage === "en-IN"
+        ? "Please tell me the room number."
+        : "Please room number bataiye."
+    );
+    return;
+  }
+
+  // Advance Booking STEP 3: Wait for Room Number
+  if (activeStep === "waiting_advance_room") {
+    const roomMatch = command.match(/\d+/);
+
+    if (!roomMatch) {
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? "I could not understand the room number. Please say it again."
+          : "Room number samajh nahi aaya. Please dobara boliye."
+      );
+      return;
+    }
+
+    const roomNo = roomMatch[0];
+
+    const allRooms = hotelDetailSelector?.room
+      ? Object.values(hotelDetailSelector.room).flatMap((floorRooms) =>
+          floorRooms && typeof floorRooms === "object"
+            ? Object.values(floorRooms)
+            : []
+        )
+      : [];
+
+    const roomExists =
+      allRooms.length === 0 ||
+      allRooms.some(
+        (room) => String(room?.number).trim() === String(roomNo).trim()
+      );
+
+    if (!roomExists) {
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? "This room does not exist. Please say an existing room number."
+          : "Ye room exist nahi karta. Aap existing room mein se boliye."
+      );
+      return;
+    }
+
+    setCheckinStep("waiting_advance_modal");
+    dispatch(
+      voiceCheckinActions.requestAdvanceRoom({
+        roomNo,
+        date: advanceDateRef.current,
+      })
+    );
     return;
   }
 
@@ -1442,6 +1978,123 @@ if (activeStep?.startsWith("waiting_extra_")) {
     return;
   }
 }
+
+  // ADVANCE BOOKING FIELD ANSWERS
+  const currentAdvanceFieldIndex = advanceBookingFields.findIndex(
+    (item) => item.step === activeStep
+  );
+
+  if (currentAdvanceFieldIndex !== -1) {
+    const currentAdvField = advanceBookingFields[currentAdvanceFieldIndex];
+    let answer = command.trim();
+
+    if (currentAdvField.field === "customerName") {
+      if (answer.length < 2 || answer.length > 50) {
+        speakAndListen(
+          speechLanguage === "en-IN"
+            ? "Full name must be between 2 and 50 characters. Please say it again."
+            : "Full name kam se kam 2 aur 50 letters ke beech hona chahiye. Please dobara bataiye."
+        );
+        return;
+      }
+    }
+
+    if (currentAdvField.field === "customerAddress") {
+      if (answer.length < 2) {
+        speakAndListen(
+          speechLanguage === "en-IN"
+            ? "Address must be at least 2 characters. Please say it again."
+            : "Address kam se kam 2 letters ka hona chahiye. Please dobara bataiye."
+        );
+        return;
+      }
+    }
+
+    if (currentAdvField.field === "customerPhoneNumber") {
+      answer = answer.replace(/\D/g, "");
+      if (answer.length < 2) {
+        speakAndListen(
+          speechLanguage === "en-IN"
+            ? "Please say a valid mobile number."
+            : "Please sahi mobile number dobara bataiye."
+        );
+        return;
+      }
+    }
+
+    if (currentAdvField.field === "customerEmail") {
+      answer = answer
+        .toLowerCase()
+        .replace(/\s+at\s+/gi, "@")
+        .replace(/\s+dot\s+/gi, ".")
+        .replace(/\s+/g, "");
+      if (answer.length < 2) {
+        speakAndListen(
+          speechLanguage === "en-IN"
+            ? "Please say a valid email."
+            : "Please sahi email dobara bataiye."
+        );
+        return;
+      }
+    }
+
+    if (
+      currentAdvField.field === "totalPayment" ||
+      currentAdvField.field === "advancePayment"
+    ) {
+      const parsedAmount = parseSpokenAmount(answer);
+      if (parsedAmount === null || parsedAmount.length < 2) {
+        speakAndListen(
+          speechLanguage === "en-IN"
+            ? "I could not understand the amount. Please say a valid amount in numbers."
+            : "Amount samajh nahi aaya. Please sahi amount numbers mein dobara bataiye."
+        );
+        return;
+      }
+      answer = parsedAmount;
+    }
+
+    if (currentAdvField.field === "executiveName") {
+      if (answer.length < 2 || answer.length > 50) {
+        speakAndListen(
+          speechLanguage === "en-IN"
+            ? "Front desk executive name must be between 2 and 50 characters. Please say it again."
+            : "Front desk executive ka name kam se kam 2 letters ka hona chahiye. Please dobara bataiye."
+        );
+        return;
+      }
+    }
+
+    dispatch(
+      voiceCheckinActions.submitFieldAnswer({
+        field: currentAdvField.field,
+        value: answer,
+      })
+    );
+
+    const nextAdvField = advanceBookingFields[currentAdvanceFieldIndex + 1];
+    if (nextAdvField) {
+      setCheckinStep(nextAdvField.step);
+      dispatch(
+        voiceCheckinActions.setActiveField({
+          field: nextAdvField.field,
+        })
+      );
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? nextAdvField.questionEnglish
+          : nextAdvField.questionHindi
+      );
+    } else {
+      setCheckinStep("completed");
+      speakAndListen(
+        speechLanguage === "en-IN"
+          ? "All advance booking details have been filled. Please tap the Book button to confirm the booking."
+          : "Advance booking ki saari details fill ho gayi hain. Book button par click karke booking confirm kariye."
+      );
+    }
+    return;
+  }
 
   // STEP 5: Check-In field answer
   const currentFieldIndex = checkinFields.findIndex(
@@ -1978,6 +2631,7 @@ const startListening = async () => {
     const currentStep = checkinStepRef.current || checkinStep;
     const isEnglishOnlyField =
       currentStep === "waiting_customerEmail" ||
+      currentStep === "waiting_advance_customerEmail" ||
       currentStep === "waiting_extra_customerEmail" ||
       currentStep === "waiting_customerIdDetails" ||
       currentStep === "waiting_extra_customerIdDetails";
@@ -2192,9 +2846,9 @@ useEffect(() => {
       return;
     }
 
-    const currentField = checkinFields.find(
-      (item) => item.step === activeStep
-    );
+    const currentField =
+      checkinFields.find((item) => item.step === activeStep) ||
+      advanceBookingFields.find((item) => item.step === activeStep);
 
     if (currentField) {
       setTimeout(() => {
@@ -2215,7 +2869,7 @@ useEffect(() => {
 }, [manualSelectionActive]);
 
 useEffect(() => {
-  if (!focusedField || !modalOpened || !assistantActiveRef.current) return;
+  if (!focusedField || (!modalOpened && !advanceModalOpened) || !assistantActiveRef.current) return;
 
   const data = focusedField.payload;
   dispatch(voiceCheckinActions.clearFocusedField());
@@ -2296,11 +2950,11 @@ useEffect(() => {
     return;
   }
 
-  // 4. Main guest field check:
+  // 4. Main guest & advance booking field check:
   // Sirf tab continue karo jab assistant CURRENTLY isi field par ruka hua ho!
-  const currentCheckinField = checkinFields.find(
-    (item) => item.step === currentStep
-  );
+  const currentCheckinField =
+    checkinFields.find((item) => item.step === currentStep) ||
+    advanceBookingFields.find((item) => item.step === currentStep);
 
   if (currentCheckinField && currentCheckinField.field === targetFieldName) {
     manualSelectionRef.current = false;
@@ -2329,18 +2983,18 @@ useEffect(() => {
 
   // Agar user ne kisi doosre text field ya already filled field par click kiya,
   // to assistant ko wahan jump nahi karwana hai - IGNORE IT!
-}, [focusedField, modalOpened, speechLanguage, checkinStep, extraGuestIndex, dispatch]);
+}, [focusedField, modalOpened, advanceModalOpened, speechLanguage, checkinStep, extraGuestIndex, dispatch]);
 
 useEffect(() => {
-  if (!retryTrigger || !modalOpened || !assistantActiveRef.current) return;
+  if (!retryTrigger || (!modalOpened && !advanceModalOpened) || !assistantActiveRef.current) return;
   dispatch(voiceCheckinActions.clearRetryTrigger());
 
   manualSelectionRef.current = false;
   dispatch(voiceCheckinActions.resumeAfterManualSelection());
 
-  const currentField = checkinFields.find(
-    (item) => item.step === checkinStep
-  );
+  const currentField =
+    checkinFields.find((item) => item.step === checkinStep) ||
+    advanceBookingFields.find((item) => item.step === checkinStep);
 
   if (currentField) {
     let reply;
@@ -2402,9 +3056,9 @@ useEffect(() => {
         : currentDtField.questionHindi;
     speakAndListen(reply);
   }
-}, [retryTrigger, modalOpened, checkinStep, speechLanguage, dispatch]);
+}, [retryTrigger, modalOpened, advanceModalOpened, checkinStep, speechLanguage, dispatch]);
 
-if (modalOpened) {
+if (modalOpened || advanceModalOpened) {
   return null;
 }
 
@@ -2413,6 +3067,16 @@ if (modalOpened) {
       screen: null,
       hi: "Booking karna",
       en: "Booking",
+    },
+    {
+      screen: null,
+      hi: "Advance booking karna",
+      en: "Advance booking",
+    },
+    {
+      screen: null,
+      hi: "Maintenance",
+      en: "Maintenance",
     },
     {
       screen: "ROOM_PREVIEW",

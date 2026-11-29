@@ -30,6 +30,22 @@ const Dashboard=({hotelDetails,profile,notifyTokenArray,planStatus,hotelName})=>
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [floorAlert,setFloorAlert]=useState(false)
   const [selectedDate, setSelectedDate] = useState(new Date());
+  const advanceDateRequest = useSelector(
+    (state) => state.voiceCheckin.advanceDateRequest
+  );
+
+  useEffect(() => {
+    if (!advanceDateRequest) return;
+    const [day, month, year] = String(advanceDateRequest)
+      .split("/")
+      .map(Number);
+    if (day && month && year) {
+      const parsedDate = new Date(year, month - 1, day);
+      if (!isNaN(parsedDate.getTime())) {
+        setSelectedDate(parsedDate);
+      }
+    }
+  }, [advanceDateRequest]);
   const [matchRoomArray,setMatchRoomArray]=useState([])
   const [deletedFloorName, setDeletedFloorName] = useState(null);
   const [isDashboardScrollEnabled, setIsDashboardScrollEnabled] = useState(true);

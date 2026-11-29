@@ -31,6 +31,7 @@ const RoomDetailCard = ({ roomTitle, roomDetails, currentDate, profile,onFloorDe
  
   const [showAlert, setShowAlert] = useState(false);
   const voiceRoomOpeningRef = useRef(false);
+  const voiceAdvanceOpeningRef = useRef(false);
   const [selectedRoomId, setSelectedRoomId] = useState(null);
   const [customerObj, setCustomerObj] = useState({});
   const [mainCleanObj,setMainCleanObj]=useState({})
@@ -64,6 +65,9 @@ const RoomDetailCard = ({ roomTitle, roomDetails, currentDate, profile,onFloorDe
 
 const voiceRoomRequest = useSelector(
   (state) => state.voiceCheckin.roomRequest
+);
+const voiceAdvanceRoomRequest = useSelector(
+  (state) => state.voiceCheckin.advanceRoomRequest
 );
   
   const finalDate = new Date();
@@ -298,6 +302,73 @@ useEffect(() => {
 }, [voiceRoomRequest, roomDetails]);
 
 useEffect(() => {
+  if (!voiceAdvanceRoomRequest || !roomDetails) return;
+
+  const requestedRoomNo = String(voiceAdvanceRoomRequest.roomNo || "")
+    .replace(/^R-/i, "")
+    .trim();
+  const targetDateStr = voiceAdvanceRoomRequest.date || currentDate;
+
+  const matchedRoom = Object.values(roomDetails).find(
+    (room) => String(room?.number).trim() === requestedRoomNo
+  );
+
+  if (!matchedRoom) return;
+
+  const targetDate = moment(targetDateStr, "DD/MM/YYYY");
+
+  const isRegularBookedOnDate = customerArray?.some((cust) => {
+    if (cust.roomId !== matchedRoom._id) return false;
+    const checkIn = moment(cust.checkInDate, "DD/MM/YYYY");
+    const checkOut = moment(cust.checkOutDate, "DD/MM/YYYY");
+    if (checkIn.isValid() && checkOut.isValid()) {
+      if (targetDate.isBetween(checkIn, checkOut, "day", "[]")) {
+        return true;
+      }
+    }
+    return targetDateStr === todayDate;
+  });
+
+  if (isRegularBookedOnDate) {
+    dispatch(voiceCheckinActions.requestAdvanceRoom(null));
+    dispatch(
+      voiceCheckinActions.setRoomValidationError({
+        type: "ADVANCE_ROOM_BOOKED",
+        roomNo: matchedRoom.number,
+        date: targetDateStr,
+      })
+    );
+    return;
+  }
+
+  const hasAdvanceBookingOnDate = customerArrayAdvance?.some(
+    (cust) =>
+      cust.roomId === matchedRoom._id && cust.selectedDate === targetDateStr
+  );
+
+  if (hasAdvanceBookingOnDate) {
+    dispatch(voiceCheckinActions.requestAdvanceRoom(null));
+    dispatch(
+      voiceCheckinActions.setRoomValidationError({
+        type: "ALREADY_ADVANCE_BOOKED",
+        roomNo: matchedRoom.number,
+        date: targetDateStr,
+      })
+    );
+    return;
+  }
+
+  voiceAdvanceOpeningRef.current = true;
+  dispatch(voiceCheckinActions.requestAdvanceRoom(null));
+
+  setSelectedRoomId(matchedRoom._id);
+  setRoomType(matchedRoom.roomType);
+  setFloors(convertFloorName(roomTitle));
+  setRoomNo(`R-${matchedRoom.number}`);
+  setAdvanceAlert(true);
+}, [voiceAdvanceRoomRequest, roomDetails]);
+
+useEffect(() => {
   if (showAlert && voiceRoomOpeningRef.current) {
     dispatch(
       voiceCheckinActions.roomModalOpened({
@@ -309,6 +380,19 @@ useEffect(() => {
     );
 
     voiceRoomOpeningRef.current = false;
+  }
+
+  if (advanceAlert && voiceAdvanceOpeningRef.current) {
+    dispatch(
+      voiceCheckinActions.advanceModalOpened({
+        roomId: selectedRoomId,
+        roomNo,
+        roomType,
+        floor: floors,
+      })
+    );
+
+    voiceAdvanceOpeningRef.current = false;
   }
 
   if (advanceAlert || maintainAlert) {

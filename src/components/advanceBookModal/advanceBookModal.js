@@ -1,4 +1,4 @@
-import { View,Modal,Dimensions, ScrollView ,Image,ActivityIndicator} from "react-native";
+import { View,Pressable,Modal,Dimensions, ScrollView ,Image,ActivityIndicator} from "react-native";
 import { Text,TextInput,Button } from "react-native-paper"
 import { Formik } from 'formik';
 import { useState,useRef ,useEffect } from "react";
@@ -11,21 +11,44 @@ import io from "socket.io-client";
 import { passDataObjSliceAcions } from "../../Redux/Slice/passDataSliceObj/passDataSliceObj";
 import { planScreenActions } from "../../Redux/Slice/planScreenSlice/planScreenSlice";
 import { BASE_URL } from "../../Redux/axios/config";
+import { voiceCheckinActions } from "../../Redux/Slice/voiceCheckinSlice/voiceCheckinSlice";
+import { voiceToggleActions } from "../../Redux/Slice/voiceToggleSlice/voiceToggleSlice";
+import * as Speech from "expo-speech";
 
 const socket = io.connect(BASE_URL)
 const AdvanceBookModal=({floor,roomType,roomNo,advanceAlert,selectedRoomId,roomNum,customerArrayAdvance
   ,todayDate,currentDates,setAdvanceAlert,planStatus,paymentActiveSelector,profile})=>{
   // console.log('customer array advance modal',customerArrayAdvance)
 
-const hotelDetailSelector=useSelector((state)=>state.getHotelDetails.getHotelDetailsObj.hotelObj)    
+const hotelDetailSelector=useSelector((state)=>state.getHotelDetails.getHotelDetailsObj.hotelObj)
+const voiceFieldAnswer = useSelector(
+  (state) => state.voiceCheckin.fieldAnswer
+);
+const voiceAssistantUI = useSelector(
+  (state) => state.voiceCheckin
+);
+const activeVoiceField = useSelector(
+  (state) => state.voiceCheckin.activeField
+);
 const screenWidth = Dimensions.get("window").width;   
 const formikRef = useRef(null);
 const ref = useRef();
+const scrollViewRef = useRef(null);
+const fieldPositionsRef = useRef({});
+const lastTouchTimeRef = useRef(0);
 const dispatch=useDispatch()
 const [matchRoomResponseAdvance,setMatchRoomResponseAdvance]=useState(false)
 const [showTextFieldAdvance,setShowTextFieldAdvance]=useState(false)
 const [filterCustomerObjAdvance,setFilterCustomerObjAdvance]=useState({})
 const [loading, setLoading] = useState(false);
+
+const handleFieldTouch = (field) => {
+  if (!voiceAssistantUI?.advanceModalOpened) return;
+  const now = Date.now();
+  if (now - lastTouchTimeRef.current < 800) return;
+  lastTouchTimeRef.current = now;
+  dispatch(voiceCheckinActions.focusField({ field }));
+};
 useEffect(()=>{
   if(selectedRoomId){
   const matchRoom=customerArrayAdvance?.some((item)=>item.roomId==selectedRoomId &&item.selectedDate === currentDates)
@@ -113,6 +136,43 @@ useEffect(()=>{
     // const updateCustomerDetailsAdvance=(roomId)=>{
     //   setShowTextFieldAdvance(true)
     // }
+
+useEffect(() => {
+  if (!voiceAssistantUI?.advanceModalOpened || !voiceFieldAnswer || !formikRef.current) return;
+
+  if (Array.isArray(voiceFieldAnswer)) {
+    voiceFieldAnswer.forEach(({ field, value }) => {
+      formikRef.current.setFieldValue(field, value);
+      formikRef.current.setFieldTouched(field, true, false);
+    });
+    dispatch(voiceCheckinActions.clearFieldAnswer());
+    return;
+  }
+
+  const { field, value } = voiceFieldAnswer;
+  formikRef.current.setFieldValue(field, value);
+  formikRef.current.setFieldTouched(field, true, false);
+  dispatch(voiceCheckinActions.clearFieldAnswer());
+}, [voiceFieldAnswer, voiceAssistantUI?.advanceModalOpened, dispatch]);
+
+useEffect(() => {
+  if (!voiceAssistantUI?.advanceModalOpened || !activeVoiceField || !scrollViewRef.current) return;
+
+  const scrollToActiveField = (attempt = 0) => {
+    const targetY = fieldPositionsRef.current[activeVoiceField.field];
+    if (targetY !== undefined) {
+      scrollViewRef.current?.scrollTo({
+        y: Math.max(0, targetY - 12),
+        animated: true,
+      });
+    } else if (attempt < 6) {
+      setTimeout(() => scrollToActiveField(attempt + 1), 120);
+    }
+  };
+
+  const timer = setTimeout(() => scrollToActiveField(0), 100);
+  return () => clearTimeout(timer);
+}, [activeVoiceField, voiceAssistantUI?.advanceModalOpened]);
     
 return (
     <>
@@ -232,6 +292,11 @@ return (
         setAdvanceAlert(false)
         setShowTextFieldAdvance(false); 
         resetForm()
+        if (voiceAssistantUI?.advanceModalOpened) {
+          Speech.stop();
+          dispatch(voiceCheckinActions.resetVoiceCheckin());
+          dispatch(voiceToggleActions.closeVoiceAssist());
+        }
     }}
     innerRef={formikRef}
    >
@@ -274,9 +339,97 @@ Advance Guest Summary
  Enter Advance Guest Details
   </Text>
 )}
+
+{voiceAssistantUI?.advanceModalOpened && (
+  <Pressable
+    onPress={() => {
+      if (!voiceAssistantUI.recognizing && !voiceAssistantUI.processing) {
+        dispatch(voiceCheckinActions.retryCurrentStep());
+      }
+    }}
+    style={{
+      backgroundColor: "#F3E8FF",
+      borderWidth: 1,
+      borderColor: "#6D21FF",
+      borderRadius: 12,
+      padding: 12,
+      marginTop: 12,
+      marginBottom: 10,
+    }}
+  >
+    <View
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginBottom: 6,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 15,
+          fontWeight: "bold",
+          color: "#6D21FF",
+        }}
+      >
+        Voice Assistant
+      </Text>
+
+      <Pressable
+        onPress={() => {
+          Speech.stop();
+          dispatch(voiceCheckinActions.resetVoiceCheckin());
+          dispatch(voiceToggleActions.closeVoiceAssist());
+        }}
+        hitSlop={12}
+        style={{
+          paddingHorizontal: 10,
+          paddingVertical: 3,
+          backgroundColor: "#E9D5FF",
+          borderRadius: 6,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 13,
+            fontWeight: "bold",
+            color: "#6D21FF",
+          }}
+        >
+          Close
+        </Text>
+      </Pressable>
+    </View>
+
+    <Text style={{ color: "#222", marginBottom: 6 }}>
+      {voiceAssistantUI.assistantReply}
+    </Text>
+
+    {voiceAssistantUI.transcript ? (
+      <Text style={{ color: "#555", marginBottom: 6 }}>
+        You said: {voiceAssistantUI.transcript}
+      </Text>
+    ) : null}
+
+    <Text
+      style={{
+        color: voiceAssistantUI.recognizing ? "#16A34A" : "#666",
+        fontWeight: "600",
+      }}
+    >
+      {voiceAssistantUI.recognizing
+        ? "Listening..."
+        : voiceAssistantUI.processing
+        ? "Processing..."
+        : "Waiting..."}
+    </Text>
+  </Pressable>
+)}
+
         {(matchRoomResponseAdvance === false || showTextFieldAdvance === true  )?
         <View style={{ flex: 1 }}>
           <ScrollView
+                      ref={scrollViewRef}
                       contentContainerStyle={{
                         alignItems: "center",
                         padding: 20,
@@ -302,7 +455,7 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
 
 </View>:null}
                       {/* ---- TEXT INPUTS ---- */}
-                     {profile?.post === "Housekeeping Staff"?null: <View>
+                     {profile?.post === "Housekeeping Staff"?null: <View onLayout={(e) => { fieldPositionsRef.current.customerName = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch("customerName")}>
                         <TextInput
                           label="Full Name"
                           mode="outlined"
@@ -310,6 +463,8 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                             width: screenWidth * 0.75,
                             marginBottom: 10,
                           }}
+                          onFocus={() => handleFieldTouch("customerName")}
+                          onTouchStart={() => handleFieldTouch("customerName")}
                           onChangeText={handleChange("customerName")}
                           onBlur={handleBlur("customerName")}
                           value={values.customerName}
@@ -323,7 +478,7 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                         )}
                       </View>}
 
-                     { profile?.post === "Housekeeping Staff"?null:<View>
+                     { profile?.post === "Housekeeping Staff"?null:<View onLayout={(e) => { fieldPositionsRef.current.customerAddress = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch("customerAddress")}>
                         <TextInput
                           label="Address"
                           mode="outlined"
@@ -331,6 +486,8 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                             width: screenWidth * 0.75,
                             marginBottom: 10,
                           }}
+                          onFocus={() => handleFieldTouch("customerAddress")}
+                          onTouchStart={() => handleFieldTouch("customerAddress")}
                           onChangeText={handleChange("customerAddress")}
                           onBlur={handleBlur("customerAddress")}
                           value={values.customerAddress}
@@ -345,7 +502,7 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                           )}
                       </View>}
 
-                      {profile?.post === "Housekeeping Staff"?null:<View>
+                      {profile?.post === "Housekeeping Staff"?null:<View onLayout={(e) => { fieldPositionsRef.current.customerPhoneNumber = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch("customerPhoneNumber")}>
                         <TextInput
                           label="Mobile Number"
                           mode="outlined"
@@ -354,6 +511,8 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                             marginBottom: 10,
                           }}
                           keyboardType="phone-pad"
+                          onFocus={() => handleFieldTouch("customerPhoneNumber")}
+                          onTouchStart={() => handleFieldTouch("customerPhoneNumber")}
                           onChangeText={handleChange("customerPhoneNumber")}
                           onBlur={handleBlur("customerPhoneNumber")}
                           value={values.customerPhoneNumber}
@@ -368,7 +527,7 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                           )}
                       </View>}
 
-                      {values.customerPhoneNumber?.trim().length > 0?<View>
+                      {values.customerPhoneNumber?.trim().length > 0?<View onLayout={(e) => { fieldPositionsRef.current.customerEmail = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch("customerEmail")}>
                         <TextInput
                           label="Email"
                           mode="outlined"
@@ -376,6 +535,8 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                             width: screenWidth * 0.75,
                             marginBottom: 10,
                           }}
+                          onFocus={() => handleFieldTouch("customerEmail")}
+                          onTouchStart={() => handleFieldTouch("customerEmail")}
                           onChangeText={handleChange("customerEmail")}
                           onBlur={handleBlur("customerEmail")}
                           value={values.customerEmail}
@@ -393,7 +554,7 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
 
                       {values.customerPhoneNumber?.trim().length > 0 && (
                         <>
-                          <View>
+                          <View onLayout={(e) => { fieldPositionsRef.current.totalPayment = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch("totalPayment")}>
                             <TextInput
                               label="Total Amount"
                               mode="outlined"
@@ -402,6 +563,8 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                                 marginBottom: 10,
                               }}
                               keyboardType="phone-pad"
+                              onFocus={() => handleFieldTouch("totalPayment")}
+                              onTouchStart={() => handleFieldTouch("totalPayment")}
                               onChangeText={handleChange("totalPayment")}
                               onBlur={handleBlur("totalPayment")}
                               value={values.totalPayment}
@@ -416,7 +579,7 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                               )}
                           </View>
 
-                          <View>
+                          <View onLayout={(e) => { fieldPositionsRef.current.advancePayment = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch("advancePayment")}>
                             <TextInput
                               label="Advance Paid"
                               mode="outlined"
@@ -425,6 +588,8 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                                 marginBottom: 10,
                               }}
                               keyboardType="phone-pad"
+                              onFocus={() => handleFieldTouch("advancePayment")}
+                              onTouchStart={() => handleFieldTouch("advancePayment")}
                               onChangeText={handleChange("advancePayment")}
                               onBlur={handleBlur("advancePayment")}
                               value={values.advancePayment}
@@ -439,7 +604,7 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                               )}
                           </View>
 
-                          <View>
+                          <View onLayout={(e) => { fieldPositionsRef.current.executiveName = e.nativeEvent.layout.y; }} onTouchStart={() => handleFieldTouch("executiveName")}>
                             <TextInput
                               label="Front Desk Executive Name"
                               mode="outlined"
@@ -447,6 +612,8 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                                 width: screenWidth * 0.75,
                                 marginBottom: 10,
                               }}
+                              onFocus={() => handleFieldTouch("executiveName")}
+                              onTouchStart={() => handleFieldTouch("executiveName")}
                               onChangeText={handleChange("executiveName")}
                               onBlur={handleBlur("executiveName")}
                               value={values.executiveName}
@@ -504,6 +671,11 @@ Housekeeping staff can only view room status. Advance booking is not permitted.
                           onPress={() => {
                             setAdvanceAlert(false);
                             formikRef.current?.resetForm();
+                            if (voiceAssistantUI?.advanceModalOpened) {
+                              Speech.stop();
+                              dispatch(voiceCheckinActions.resetVoiceCheckin());
+                              dispatch(voiceToggleActions.closeVoiceAssist());
+                            }
                           }}
                         >
                         {profile?.post === "Housekeeping Staff"?'Close':'Cancel'}

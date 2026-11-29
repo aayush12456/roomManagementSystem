@@ -3,8 +3,11 @@ import { createSlice } from "@reduxjs/toolkit";
 
 const initialState = {
   roomRequest: null,
+  advanceDateRequest: null,
+  advanceRoomRequest: null,
   activeRoom: null,
   modalOpened: false,
+  advanceModalOpened: false,
 
   pickerSelection: null,
   fieldRequest: null,
@@ -34,8 +37,26 @@ const voiceCheckinSlice = createSlice({
     // Voice assistant ne room number identify kiya
     requestRoom(state, action) {
       state.roomRequest = action.payload;
+      state.advanceRoomRequest = null;
       state.activeRoom = null;
       state.modalOpened = false;
+      state.advanceModalOpened = false;
+      state.fieldRequest = null;
+      state.fieldAnswer = null;
+      state.activeField = null;
+      state.roomValidationError = null;
+    },
+
+    setAdvanceDateRequest(state, action) {
+      state.advanceDateRequest = action.payload;
+    },
+
+    requestAdvanceRoom(state, action) {
+      state.advanceRoomRequest = action.payload;
+      state.roomRequest = null;
+      state.activeRoom = null;
+      state.modalOpened = false;
+      state.advanceModalOpened = false;
       state.fieldRequest = null;
       state.fieldAnswer = null;
       state.activeField = null;
@@ -46,6 +67,14 @@ const voiceCheckinSlice = createSlice({
     roomModalOpened(state, action) {
       state.activeRoom = action.payload;
       state.modalOpened = true;
+      state.advanceModalOpened = false;
+      state.roomValidationError = null;
+    },
+
+    advanceModalOpened(state, action) {
+      state.activeRoom = action.payload;
+      state.advanceModalOpened = true;
+      state.modalOpened = false;
       state.roomValidationError = null;
     },
 
