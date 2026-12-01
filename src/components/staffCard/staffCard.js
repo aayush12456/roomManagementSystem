@@ -105,8 +105,12 @@ const StaffCard=({staffObj,hotelId,profile,notifyTokenArray,planStatus,paymentAc
     sound: 'default',
     title: 'Profile Notification 🔔',
     body: `${profile?.name} removed a staff member from ${hotelName} 🚀`,
+    // data: {
+    //   type: 'PROFILE_DELETE',
+    // },
     data: {
       type: 'PROFILE_DELETE',
+      hotelId: hotelId,
     },
     }));
     

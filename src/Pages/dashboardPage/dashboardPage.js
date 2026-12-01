@@ -12,8 +12,11 @@ import { deleteRoomData } from "../../Redux/Slice/deleteRoomSlice/deleteRoomSlic
 import { addFloorData } from "../../Redux/Slice/addFloorSlice/addFloorSlice";
 import { deleteFloorData } from "../../Redux/Slice/deleteFloorSlice/deleteFloorSlice";
 
+
+
 const DashboardPage = ({ profile,notifyTokenArray,planStatus,hotelName }) => {
   const dispatch = useDispatch();
+
   // console.log('profiles',profile)
   // console.log('notify tokens dash',notifyTokenArray)
 
@@ -70,6 +73,8 @@ const DashboardPage = ({ profile,notifyTokenArray,planStatus,hotelName }) => {
       dispatch(getHotelDetailsAsync(id));
     }, 200);
   };
+
+  
 
   const resetRoomSlices = () => {
     dispatch(addRoomData());

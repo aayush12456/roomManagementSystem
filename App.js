@@ -1,10 +1,13 @@
 import React, { useEffect, useState, useRef} from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer,  createNavigationContainerRef } from '@react-navigation/native';
 import { PaperProvider } from 'react-native-paper';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Provider } from 'react-redux';
 import * as SecureStore from 'expo-secure-store';
 import io from 'socket.io-client';
+import axios from "axios";
+import { DevSettings } from "react-native";
+import * as Updates from "expo-updates";
 import { AlertNotificationRoot } from 'react-native-alert-notification';
 import store from './src/Redux/Store/store';
 import SignUpPage from './src/Pages/signUpPage/signUpPage';
@@ -21,8 +24,8 @@ import ExistingAccountPage from './src/Pages/existingAccountPage/exisingAccountP
 import { BackHandler } from "react-native";
 import MaintenancePage from './src/Pages/maintenancePage/maintenancePage';
 import * as Notifications from "expo-notifications";
-import * as Updates from "expo-updates";
-import { DevSettings } from "react-native";
+// import * as Updates from "expo-updates";
+// import { DevSettings } from "react-native";
 import PaymentSuccessPage from './src/Pages/paymentSuccessPage/paymentSuccessPage';
 import PaymentHistoryPage from './src/Pages/paymentHistoryPage/paymentHistoryPage';
 import PrivacyPolicyPage from './src/Pages/privacyPolicyPage/privacyPolicyPage';
@@ -55,15 +58,44 @@ if (!BackHandler.removeEventListener) {
   BackHandler.removeEventListener = () => {};
 }
 const Stack = createNativeStackNavigator();
+const navigationRef = createNavigationContainerRef();
 
 
+
+const findStaffByPhone = (obj, phone) => {
+  if (!obj || !phone) return null;
+
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const result = findStaffByPhone(item, phone);
+      if (result) return result;
+    }
+    return null;
+  }
+
+  if (typeof obj === "object") {
+
+    if (String(obj.phone) === String(phone)) {
+      return obj;
+    }
+
+    for (const key of Object.keys(obj)) {
+      const result = findStaffByPhone(obj[key], phone);
+
+      if (result) return result;
+    }
+  }
+
+  return null;
+};
 
 export default function App() {
   const [loginObj, setLoginObj] = useState(null);
   const [loading, setLoading] = useState(true);
   const socketRef = useRef(null);
   const [flag, setFlag] = useState(null);
-
+  const pendingNotificationRef = useRef(null);
+  const handledNotificationRef = useRef(new Set());
 
   // ✅ SecureStore se login data lana
   useEffect(() => {
@@ -102,7 +134,164 @@ export default function App() {
   const isLoggedIn = loginObj && loginObj.token && loginObj.token !== "";
   const hotelId = loginObj?.matchedHotels?.[0]?._id;
 
- 
+  const handleNotificationResponse = async (response) => {
+
+    if (!response) return;
+  
+    const requestId =
+      response.notification?.request?.identifier;
+  
+    // Duplicate notification handling prevent
+    if (
+      requestId &&
+      handledNotificationRef.current.has(requestId)
+    ) {
+      return;
+    }
+  
+    // Navigation ready nahi hai to pending rakho
+    if (!navigationRef.isReady()) {
+      pendingNotificationRef.current = response;
+      return;
+    }
+  
+    if (requestId) {
+      handledNotificationRef.current.add(requestId);
+    }
+  
+    const data =
+      response.notification.request.content.data;
+
+
+      // Room/Floor notifications par app reload
+const reloadTypes = [
+  "ROOM_ADDED",
+  "FLOOR_ADDED",
+  "ROOM_DELETE",
+];
+
+if (reloadTypes.includes(data?.type)) {
+  try {
+    // Last notification response clear karna,
+    // taaki reload ke baad same notification dobara process na ho.
+    await Notifications.clearLastNotificationResponseAsync();
+  } catch (error) {
+    console.log("Notification clear error:", error);
+  }
+
+  if (__DEV__) {
+    // Development build
+    DevSettings.reload();
+  } else {
+    // Production build
+    await Updates.reloadAsync();
+  }
+
+  return;
+}
+  
+    console.log("Notification clicked:", data);
+  
+    // PROFILE ADDED
+    if (data?.type === "PROFILE_ADDED") {
+  
+      try {
+  
+        if (!data?.hotelId || !data?.staffPhone) {
+          navigationRef.navigate("HeaderPage");
+          return;
+        }
+  
+        // Latest staff data fetch
+        const response = await axios.get(
+          `${BASE_URL}/hotel/getStaffPlusOwner/${data.hotelId}`
+        );
+  
+        const latestStaff = findStaffByPhone(
+          response?.data,
+          data.staffPhone
+        );
+  
+        if (!latestStaff) {
+  
+          console.log("Notification staff not found");
+  
+          navigationRef.navigate("HeaderPage");
+          return;
+        }
+  
+        // Directly open staff details
+        navigationRef.navigate("ProfileDetailsPage", {
+          formData: latestStaff,
+          heading: "Staff Details",
+          hotelId: data.hotelId,
+        });
+  
+      } catch (error) {
+  
+        console.log(
+          "Notification navigation error:",
+          error?.response?.data || error.message
+        );
+  
+        navigationRef.navigate("HeaderPage");
+      }
+  
+      return;
+    }
+  
+    // Deleted profile or other existing notification types
+    // if (
+    //   data?.type === "PROFILE_DELETE" ||
+    //   data?.type === "ROOM_ADDED" ||
+    //   data?.type === "FLOOR_ADDED" ||
+    //   data?.type === "ROOM_DELETE"
+    // ) {
+  
+    //   navigationRef.navigate("HeaderPage");
+  
+    //   return;
+    // }
+  
+    // // Unknown notification fallback
+    // navigationRef.navigate("HeaderPage");
+    if (data?.type === "PROFILE_DELETE") {
+      navigationRef.navigate("HeaderPage", {
+        screen: "Profile",
+        params: {
+          openTab: "allStaff",
+          refreshToken: Date.now(),
+        },
+      });
+      return;
+    }
+    
+    // if (
+    //   data?.type === "ROOM_ADDED" ||
+    //   data?.type === "FLOOR_ADDED" ||
+    //   data?.type === "ROOM_DELETE"
+    // ) {
+    //   navigationRef.navigate("HeaderPage");
+    //   return;
+    // }
+
+    if (data?.type === "ROOM_ADDED") {
+      navigationRef.navigate("HeaderPage", {
+        screen: "Room Preview",
+      });
+      return;
+    }
+    
+    if (
+      data?.type === "FLOOR_ADDED" ||
+      data?.type === "ROOM_DELETE"
+    ) {
+      navigationRef.navigate("HeaderPage");
+      return;
+    }
+  };
+
+
   useEffect(() => {
     if (!hotelId) return;
     if (!socketRef.current) {
@@ -141,35 +330,78 @@ export default function App() {
     };
   }, [hotelId]);
 
+  // useEffect(() => {
+  //   const subscription =
+  //     Notifications.addNotificationResponseReceivedListener((response) => {
+  //       const data = response.notification.request.content.data;
+  //       // console.log("🔔 Notification clicked:", data);
+  
+  //       if (data?.type === "ROOM_ADDED"||data?.type === "FLOOR_ADDED" 
+  //       ||data?.type === "ROOM_DELETE"||data?.type === "PROFILE_ADDED" || 
+  //       data?.type === "PROFILE_DELETE") {
+  //         // console.log("🔄 Reloading app on THIS device only");
+  
+  //         if (__DEV__) {
+  //           DevSettings.reload();     // dev build
+  //         } 
+  //         else {
+  //           Updates.reloadAsync();    // preview / production
+  //         }
+  //       }
+  //     });
+  
+  //   return () => subscription.remove();
+  // }, []);
+  
   useEffect(() => {
+
+    // Foreground / Background notification click
     const subscription =
-      Notifications.addNotificationResponseReceivedListener((response) => {
-        const data = response.notification.request.content.data;
-        // console.log("🔔 Notification clicked:", data);
-  
-        if (data?.type === "ROOM_ADDED"||data?.type === "FLOOR_ADDED" 
-        ||data?.type === "ROOM_DELETE"||data?.type === "PROFILE_ADDED" || 
-        data?.type === "PROFILE_DELETE") {
-          // console.log("🔄 Reloading app on THIS device only");
-  
-          if (__DEV__) {
-            DevSettings.reload();     // dev build
-          } 
-          else {
-            Updates.reloadAsync();    // preview / production
-          }
+      Notifications.addNotificationResponseReceivedListener(
+        (response) => {
+          handleNotificationResponse(response);
         }
+      );
+  
+    // App completely closed thi aur notification click karke open hui
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (response) {
+          handleNotificationResponse(response);
+        }
+      })
+      .catch((error) => {
+        console.log("Last notification error:", error);
       });
   
-    return () => subscription.remove();
-  }, []);
+    return () => {
+      subscription.remove();
+    };
   
+  }, []);
+
   return (
 
     <Provider store={store}>
          <PaperProvider>
       <AlertNotificationRoot theme='dark'>
-      <NavigationContainer>
+      <NavigationContainer
+       ref={navigationRef}
+       onReady={() => {
+     
+         const pendingResponse =
+           pendingNotificationRef.current;
+     
+         if (pendingResponse) {
+     
+           pendingNotificationRef.current = null;
+     
+           handleNotificationResponse(pendingResponse);
+     
+         }
+     
+       }}
+      >
       <InternetChecker />
         {loading ? (
           // ✅ Loader yaha render hoga

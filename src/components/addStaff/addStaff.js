@@ -173,8 +173,8 @@ const AddStaff=({profile,notifyTokenArray, hotelId,planStatus,paymentActiveSelec
       setTimeout(async () => {
   
         // 🔔 Notification (Same)
-        await sendNotificationToAll();
-  
+        // await sendNotificationToAll();
+        await sendNotificationToAll(staffPhoneNumber);
         // 🔥 Socket Emit (Same)
         socket.emit("addStaffOwnerObj", response?.data);
   
@@ -196,7 +196,7 @@ const AddStaff=({profile,notifyTokenArray, hotelId,planStatus,paymentActiveSelec
     return chunks;
     };
 
-  const sendNotificationToAll = async () => {
+  const sendNotificationToAll = async (newStaffPhone) => {
     if (!Array.isArray(notifyTokenArray) || notifyTokenArray.length === 0) {
     return;
     }
@@ -210,8 +210,13 @@ const AddStaff=({profile,notifyTokenArray, hotelId,planStatus,paymentActiveSelec
     sound: 'default',
     title: 'Profile Notification 🔔',
     body: `${profile?.name} added a new staff member to ${hotelName} 🚀`,
+    // data: {
+    //   type: 'PROFILE_ADDED',
+    // },
     data: {
       type: 'PROFILE_ADDED',
+      hotelId: hotelId,
+      staffPhone: newStaffPhone,
     },
     }));
     

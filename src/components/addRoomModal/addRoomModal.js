@@ -45,6 +45,8 @@ const AddRoomModal=({roomAlert,setRoomAlert,hotelId,floorSelect,profile,notifyTo
       data: {
         type: 'ROOM_ADDED',
       },
+   
+
       }));
       
       const response = await axios.post(
