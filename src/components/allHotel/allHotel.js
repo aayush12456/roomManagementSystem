@@ -32,7 +32,9 @@ useEffect(() => {
 
 }, [deleteHotelSelector])
 
-
+const openGeminiTokenHandler=()=>{
+  navigation.navigate('GeminiTokenScreen',{heading:'Gemini Token'})
+}
 return (
     <>
     <ScrollView>
@@ -70,6 +72,29 @@ return (
     Sign Out
   </Button>
 </View>
+
+<View style={{ padding: 20,marginTop:-10}}>
+  <Button
+    mode="contained"
+    buttonColor="#BEBEBE"
+    textColor="#374151"
+    style={{
+      borderRadius: 25,
+      height: 50,
+      justifyContent: "center",
+      elevation: 0, // shadow remove for clean look
+      borderWidth:1,
+      borderColor:'#E5E7EB'
+    }}
+    contentStyle={{
+      height: 50,
+    }}
+    onPress={openGeminiTokenHandler}
+  >
+Gemin Token
+  </Button>
+</View>
+
     </ScrollView>
     </>
 )

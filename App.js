@@ -45,6 +45,7 @@ import DocumentScannerPage from './src/Pages/documentScannerPage/docimentScanner
 import PreviewDocumentScreenPage from './src/Pages/previewDocumentScreenPage/previewDocumentScreenPage';
 import CollagePage from './src/Pages/collagepPage/collagePage';
 import { BASE_URL } from "./src/Redux/axios/config";
+import GeminiTokenPage from './src/Pages/geminiTokenPage/geminiTokenPage';
 
 
 
@@ -547,6 +548,11 @@ if (reloadTypes.includes(data?.type)) {
               <Stack.Screen
               name="CollagePageScreen"
               component={CollagePage}
+              options={{ headerShown: false }}
+            />
+             <Stack.Screen
+              name="GeminiTokenScreen"
+              component={GeminiTokenPage}
               options={{ headerShown: false }}
             />
           </Stack.Navigator>

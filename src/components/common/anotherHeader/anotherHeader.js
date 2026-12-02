@@ -48,6 +48,9 @@ const AnotherHeader=({edit})=>{
                       else if(edit?.params?.heading==="Access"){
                         navigation.goBack();
                         }
+                        else if(edit?.params?.heading==="Gemini Token"){
+                          navigation.goBack();
+                          }
             else if(edit?.params?.heading===edit?.params?.title){
               navigation.goBack();
               }
