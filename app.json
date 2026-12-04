@@ -28,7 +28,8 @@
       "edgeToEdgeEnabled": true,
       "permissions": [
         "READ_EXTERNAL_STORAGE",
-        "WRITE_EXTERNAL_STORAGE"
+        "WRITE_EXTERNAL_STORAGE",
+        "RECORD_AUDIO"
       ],
       "package": "com.aayush_2001.hotelManagementSystem"
     },
@@ -45,7 +46,8 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-asset",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-speech-recognition"
     ],
     "extra": {
       "eas": {

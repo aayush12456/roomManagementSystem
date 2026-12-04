@@ -8,6 +8,7 @@ import io from "socket.io-client";
 import axios from "axios";
 import * as Notifications from "expo-notifications";
 import * as Device from "expo-device";
+import { ExpoSpeechRecognitionModule } from "expo-speech-recognition";
 import { Platform,View,Text,Image,Animated,Alert } from "react-native";
 import { deleteSwitchProfileData } from "../../Redux/Slice/deleteSwitchProfileSlice/deleteSwitchProfileSlice";
 import FreeTrialModal from "../../components/common/freeTrialModal/freeTrialModal";
@@ -292,14 +293,43 @@ navigation.navigate('LoginPage')
             return (await Notifications.getExpoPushTokenAsync()).data;
           };
         
+          const requestMicrophonePermissionOnFirstLogin = async () => {
+            try {
+              const alreadyAsked = await SecureStore.getItemAsync("micPermissionAsked");
+              if (alreadyAsked) return;
+
+              const currentPermission =
+                await ExpoSpeechRecognitionModule.getPermissionsAsync();
+
+              if (
+                !currentPermission?.granted &&
+                currentPermission?.canAskAgain !== false
+              ) {
+                await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+              }
+
+              await SecureStore.setItemAsync("micPermissionAsked", "true");
+            } catch (err) {
+              console.log("Microphone permission request error:", err);
+            }
+          };
+
           useEffect(() => {
             if (!hotelId) return;
 
             const initPush = async () => {
+              let token = null;
               try {
-                const token = await registerForPushNotificationsAsync();
-                if (!token) return;
+                token = await registerForPushNotificationsAsync();
+              } catch (err) {
+                console.log("registerForPushNotificationsAsync error", err);
+              }
 
+              await requestMicrophonePermissionOnFirstLogin();
+
+              if (!token) return;
+
+              try {
                 const response = await axios.post(
                   `${BASE_URL}/hotel/addNotificationToken/${hotelId}`,
                   { notifyToken: token, phone }
