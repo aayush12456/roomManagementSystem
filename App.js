@@ -135,7 +135,7 @@ export default function App() {
   const isLoggedIn = loginObj && loginObj.token && loginObj.token !== "";
   const hotelId = loginObj?.matchedHotels?.[0]?._id;
 
-  const handleNotificationResponse = async (response) => {
+  const handleNotificationResponse = async (response, isInitial = false) => {
 
     if (!response) return;
   
@@ -152,19 +152,36 @@ export default function App() {
   
     // Navigation ready nahi hai to pending rakho
     if (!navigationRef.isReady()) {
-      pendingNotificationRef.current = response;
+      pendingNotificationRef.current = { response, isInitial };
       return;
     }
   
     if (requestId) {
       handledNotificationRef.current.add(requestId);
     }
+
+    if (isInitial && requestId) {
+      try {
+        const lastColdId = await SecureStore.getItemAsync(
+          "lastHandledColdNotificationId"
+        );
+        if (lastColdId === requestId) {
+          return;
+        }
+        await SecureStore.setItemAsync(
+          "lastHandledColdNotificationId",
+          requestId
+        );
+      } catch (error) {
+        console.log("Cold notification storage error:", error);
+      }
+    }
   
     const data =
       response.notification.request.content.data;
 
 
-      // Room/Floor notifications par app reload
+      // Room/Floor notifications par app reload (only when app was already running, not on cold start)
 const reloadTypes = [
   "ROOM_ADDED",
   "FLOOR_ADDED",
@@ -180,15 +197,17 @@ if (reloadTypes.includes(data?.type)) {
     console.log("Notification clear error:", error);
   }
 
-  if (__DEV__) {
-    // Development build
-    DevSettings.reload();
-  } else {
-    // Production build
-    await Updates.reloadAsync();
-  }
+  if (!isInitial) {
+    if (__DEV__) {
+      // Development build
+      DevSettings.reload();
+    } else {
+      // Production build
+      await Updates.reloadAsync();
+    }
 
-  return;
+    return;
+  }
 }
   
     console.log("Notification clicked:", data);
@@ -360,7 +379,7 @@ if (reloadTypes.includes(data?.type)) {
     const subscription =
       Notifications.addNotificationResponseReceivedListener(
         (response) => {
-          handleNotificationResponse(response);
+          handleNotificationResponse(response, false);
         }
       );
   
@@ -368,7 +387,7 @@ if (reloadTypes.includes(data?.type)) {
     Notifications.getLastNotificationResponseAsync()
       .then((response) => {
         if (response) {
-          handleNotificationResponse(response);
+          handleNotificationResponse(response, true);
         }
       })
       .catch((error) => {
@@ -397,7 +416,10 @@ if (reloadTypes.includes(data?.type)) {
      
            pendingNotificationRef.current = null;
      
-           handleNotificationResponse(pendingResponse);
+           handleNotificationResponse(
+             pendingResponse.response,
+             pendingResponse.isInitial
+           );
      
          }
      

@@ -27,6 +27,132 @@ import { executeVoiceAction , findLocalVoiceCommand, } from "../voiceActions/voi
 
 import { voiceCheckinActions } from "../../Redux/Slice/voiceCheckinSlice/voiceCheckinSlice";
 
+let cachedTtsVoices = null;
+let ttsVoicesPromise = null;
+let hindiTtsUnavailable = false;
+let latestSpeechRequestId = 0;
+
+const stopAssistantSpeech = () => {
+  latestSpeechRequestId += 1;
+  return Speech.stop();
+};
+
+const loadTtsVoices = async () => {
+  if (Array.isArray(cachedTtsVoices) && cachedTtsVoices.length > 0) {
+    return cachedTtsVoices;
+  }
+  if (!ttsVoicesPromise) {
+    ttsVoicesPromise = Speech.getAvailableVoicesAsync()
+      .then((voices) => {
+        if (Array.isArray(voices) && voices.length > 0) {
+          cachedTtsVoices = voices;
+        }
+        return Array.isArray(voices) ? voices : [];
+      })
+      .catch(() => [])
+      .finally(() => {
+        ttsVoicesPromise = null;
+      });
+  }
+  return ttsVoicesPromise;
+};
+
+const pickVoiceForLang = (voices, targetLang) => {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  const target = targetLang.toLowerCase();
+  const base = target.split("-")[0];
+  const matches = voices.filter((v) => {
+    const lang = String(v?.language || "").toLowerCase();
+    return lang === target || lang.startsWith(`${base}-`) || lang === base;
+  });
+  if (matches.length === 0) return null;
+
+  const isLocal = (v) => {
+    const id = String(v?.identifier || v?.name || "").toLowerCase();
+    return !id.includes("network");
+  };
+
+  return (
+    matches.find((v) => String(v?.language || "").toLowerCase() === target && isLocal(v)) ||
+    matches.find((v) => isLocal(v)) ||
+    matches.find((v) => String(v?.language || "").toLowerCase() === target) ||
+    matches[0]
+  );
+};
+
+const speakWithLanguageFallback = async (text, preferredLang, callbacks = {}) => {
+  const requestId = ++latestSpeechRequestId;
+  const cleanText = String(text || "");
+
+  try {
+    await Speech.stop();
+  } catch (error) {}
+
+  if (requestId !== latestSpeechRequestId) return;
+
+  if (preferredLang === "en-IN") {
+    Speech.speak(cleanText, {
+      language: "en-IN",
+      ...callbacks,
+    });
+    return;
+  }
+
+  const voices = await loadTtsVoices();
+  if (requestId !== latestSpeechRequestId) return;
+
+  const hindiVoice = pickVoiceForLang(voices, "hi-IN");
+
+  const speakFallbackEnglish = () => {
+    if (requestId !== latestSpeechRequestId) return;
+    Speech.speak(cleanText, {
+      language: "en-IN",
+      ...callbacks,
+    });
+  };
+
+  if (hindiTtsUnavailable || (voices.length > 0 && !hindiVoice)) {
+    speakFallbackEnglish();
+    return;
+  }
+
+  let started = false;
+  const startedAt = Date.now();
+
+  Speech.speak(cleanText, {
+    // ExpoSpeech SpeechModule.kt uses Locale(language), so "hi" avoids Locale("hi-IN") parsing failure
+    language: "hi",
+    onStart: () => {
+      started = true;
+      callbacks.onStart?.();
+    },
+    onDone: () => {
+      const elapsed = Date.now() - startedAt;
+      if (
+        requestId === latestSpeechRequestId &&
+        (!started || elapsed < 80) &&
+        cleanText.trim().length >= 8
+      ) {
+        hindiTtsUnavailable = true;
+        speakFallbackEnglish();
+        return;
+      }
+      callbacks.onDone?.();
+    },
+    onStopped: () => {
+      callbacks.onStopped?.();
+    },
+    onError: (error) => {
+      if (requestId === latestSpeechRequestId) {
+        hindiTtsUnavailable = true;
+        speakFallbackEnglish();
+        return;
+      }
+      callbacks.onError?.(error);
+    },
+  });
+};
+
 const VoiceAssistantScreen = ({
   navigation,
   availableScreens = [],
@@ -1082,6 +1208,8 @@ const isSpeakingRef = useRef(false);
 const restartTimerRef = useRef(null);
 const sessionHadErrorRef = useRef(false);
 const networkRetryCountRef = useRef(0);
+const noSpeechRetryCountRef = useRef(0);
+const nomatchHandledRef = useRef(false);
 const keepSpeechOnUnmountRef = useRef(false);
 
 const manualSelectionRef = useRef(false);
@@ -1091,6 +1219,27 @@ const clearRestartTimer = () => {
     clearTimeout(restartTimerRef.current);
     restartTimerRef.current = null;
   }
+};
+
+const isAutoListenBookingStep = (step) => {
+  if (!step) return false;
+  if (
+    step === "waiting_room" ||
+    step === "waiting_advance_date" ||
+    step === "waiting_advance_room" ||
+    step === "waiting_maintenance_floor"
+  ) {
+    return true;
+  }
+  if (step.startsWith("waiting_extra_") && step !== "waiting_extra_id_type") {
+    return true;
+  }
+  if (advanceBookingFields.some((item) => item.step === step)) {
+    return true;
+  }
+  return checkinFields.some(
+    (item) => item.step === step && item.field !== "totalCustomer"
+  );
 };
 
 const scheduleListening = (delayMs = 450) => {
@@ -1109,8 +1258,32 @@ const scheduleListening = (delayMs = 450) => {
   }, delayMs);
 };
 
+const retryActiveStepOnNoResult = (delayMs = 600) => {
+  if (
+    !assistantActiveRef.current ||
+    pendingReplyRef.current ||
+    isSpeakingRef.current ||
+    commandHandledRef.current ||
+    manualSelectionRef.current ||
+    !isAutoListenBookingStep(checkinStepRef.current)
+  ) {
+    return false;
+  }
+
+  if (noSpeechRetryCountRef.current >= 2) {
+    return false;
+  }
+
+  noSpeechRetryCountRef.current += 1;
+  scheduleListening(delayMs);
+  return true;
+};
+
+  const speechTokenRef = useRef(0);
+
   const closeAssistant = () => {
     clearRestartTimer();
+    speechTokenRef.current += 1;
     keepSpeechOnUnmountRef.current = false;
     assistantActiveRef.current = false;
     recognitionActiveRef.current = false;
@@ -1119,6 +1292,8 @@ const scheduleListening = (delayMs = 450) => {
     isSpeakingRef.current = false;
     sessionHadErrorRef.current = false;
     networkRetryCountRef.current = 0;
+    noSpeechRetryCountRef.current = 0;
+    nomatchHandledRef.current = false;
     primaryIdTypeRef.current = "";
     extraIdTypesRef.current = {};
   
@@ -1128,15 +1303,17 @@ const scheduleListening = (delayMs = 450) => {
       console.log("Recognition stop error:", error);
     }
   
-    Speech.stop();
+    stopAssistantSpeech();
   
     dispatch(voiceCheckinActions.resetVoiceCheckin());
     dispatch(voiceToggleActions.closeVoiceAssist());
   };
 
   useEffect(() => {
+    loadTtsVoices();
     return () => {
       clearRestartTimer();
+      speechTokenRef.current += 1;
       assistantActiveRef.current = false;
       recognitionActiveRef.current = false;
       recognitionStartingRef.current = false;
@@ -1144,13 +1321,15 @@ const scheduleListening = (delayMs = 450) => {
       isSpeakingRef.current = false;
       sessionHadErrorRef.current = false;
       networkRetryCountRef.current = 0;
+      noSpeechRetryCountRef.current = 0;
+      nomatchHandledRef.current = false;
       primaryIdTypeRef.current = "";
       extraIdTypesRef.current = {};
       try {
         ExpoSpeechRecognitionModule.stop();
       } catch (error) {}
       if (!keepSpeechOnUnmountRef.current) {
-        Speech.stop();
+        stopAssistantSpeech();
       }
     };
   }, []);
@@ -1521,10 +1700,7 @@ const handleFinalTranscript = async (command, alternatives = []) => {
 
     const speakLang = speechLanguage;
     setTimeout(() => {
-      Speech.stop();
-      Speech.speak(reply, {
-        language: speakLang,
-      });
+      speakWithLanguageFallback(reply, speakLang);
     }, 250);
 
     dispatch(voiceToggleActions.voiceAssistToggle());
@@ -2341,10 +2517,7 @@ if (currentField.field === "totalCustomer") {
     if (response.action === "UNAVAILABLE") {
       setAssistantReply(reply);
 
-      Speech.stop();
-      Speech.speak(reply, {
-        language: speechLanguage,
-      });
+      speakWithLanguageFallback(reply, speechLanguage);
 
       return;
     }
@@ -2372,10 +2545,7 @@ if (currentField.field === "totalCustomer") {
 
       const speakLang = speechLanguage;
       setTimeout(() => {
-        Speech.stop();
-        Speech.speak(reply, {
-          language: speakLang,
-        });
+        speakWithLanguageFallback(reply, speakLang);
       }, 250);
 
       dispatch(voiceToggleActions.voiceAssistToggle());
@@ -2385,10 +2555,7 @@ if (currentField.field === "totalCustomer") {
 
     setAssistantReply(reply);
 
-    Speech.stop();
-    Speech.speak(reply, {
-      language: speechLanguage,
-    });
+    speakWithLanguageFallback(reply, speechLanguage);
 
   } catch (error) {
     console.log("Voice command error:", error);
@@ -2399,9 +2566,7 @@ if (currentField.field === "totalCustomer") {
 
       setAssistantReply(errorMessage);
 
-      Speech.speak(errorMessage, {
-        language: speechLanguage,
-      });
+      speakWithLanguageFallback(errorMessage, speechLanguage);
     }
 
   } finally {
@@ -2412,6 +2577,7 @@ if (currentField.field === "totalCustomer") {
 useSpeechRecognitionEvent("start", () => {
   clearRestartTimer();
   sessionHadErrorRef.current = false;
+  nomatchHandledRef.current = false;
   recognitionActiveRef.current = true;
   recognitionStartingRef.current = false;
   setRecognizing(true);
@@ -2459,6 +2625,7 @@ useSpeechRecognitionEvent("result", (event) => {
 
   if (text) {
     networkRetryCountRef.current = 0;
+    noSpeechRetryCountRef.current = 0;
     setTranscript(text);
 
     if (event.isFinal && !commandHandledRef.current) {
@@ -2466,6 +2633,14 @@ useSpeechRecognitionEvent("result", (event) => {
       handleFinalTranscript(text, alternatives);
     }
   }
+});
+
+useSpeechRecognitionEvent("nomatch", () => {
+  nomatchHandledRef.current = true;
+  recognitionActiveRef.current = false;
+  recognitionStartingRef.current = false;
+  setRecognizing(false);
+  retryActiveStepOnNoResult(600);
 });
 
 useSpeechRecognitionEvent("error", (event) => {
@@ -2512,12 +2687,25 @@ useSpeechRecognitionEvent("error", (event) => {
     }
   }
 
-  if (
-    event.error === "aborted" ||
+  const isNoSpeechError =
     event.error === "no-speech" ||
     event.error === "no_match" ||
     event.error === "speech-timeout" ||
-    event.message?.toLowerCase().includes("no speech") ||
+    event.message?.toLowerCase().includes("no speech");
+
+  if (isNoSpeechError) {
+    if (!nomatchHandledRef.current) {
+      retryActiveStepOnNoResult(600);
+    }
+    return;
+  }
+
+  if (event.error === "busy" && retryActiveStepOnNoResult(750)) {
+    return;
+  }
+
+  if (
+    event.error === "aborted" ||
     !assistantActiveRef.current
   ) {
     return;
@@ -2624,7 +2812,7 @@ const startListening = async () => {
     sessionHadErrorRef.current = false;
     setTranscript("");
 
-    await Speech.stop();
+    await stopAssistantSpeech();
 
     recognitionStartingRef.current = true;
 
@@ -2668,59 +2856,61 @@ const startListening = async () => {
 
 const playAssistantReply = (reply) => {
   clearRestartTimer();
-  Speech.stop();
+  const currentToken = ++speechTokenRef.current;
   isSpeakingRef.current = true;
 
-  Speech.speak(reply, {
-    language: speechLanguage,
+  const resumeAfterSpeech = () => {
+    // Completed step par message bolne ke baad assistant automatic close ho jaye
+    if (checkinStepRef.current === "completed") {
+      setTimeout(() => {
+        closeAssistant();
+      }, 500);
+      return;
+    }
 
+    // Dropdown se ID type select karne, Number of guests type karne, ya Date/Time pickers ke time listening start mat karo, waiting me raho
+    if (
+      checkinStepRef.current === "waiting_primary_id_type" ||
+      checkinStepRef.current === "waiting_extra_id_type" ||
+      checkinStepRef.current === "waiting_totalCustomer" ||
+      checkinStepRef.current === "waiting_checkInDate" ||
+      checkinStepRef.current === "waiting_checkInTime" ||
+      checkinStepRef.current === "waiting_checkOutDate" ||
+      checkinStepRef.current === "waiting_personalCheckOutTime"
+    ) {
+      recognitionActiveRef.current = false;
+      recognitionStartingRef.current = false;
+      setRecognizing(false);
+      return;
+    }
+
+    if (
+      assistantActiveRef.current &&
+      (!manualSelectionRef.current ||
+        checkinStepRef.current === "waiting_non_mandatory_confirmation")
+    ) {
+      manualSelectionRef.current = false;
+      scheduleListening(650);
+    }
+  };
+
+  speakWithLanguageFallback(reply, speechLanguage, {
     onDone: () => {
+      if (currentToken !== speechTokenRef.current) return;
       isSpeakingRef.current = false;
-
-      // Completed step par message bolne ke baad assistant automatic close ho jaye
-      if (checkinStepRef.current === "completed") {
-        setTimeout(() => {
-          closeAssistant();
-        }, 500);
-        return;
-      }
-
-      // Dropdown se ID type select karne, Number of guests type karne, ya Date/Time pickers ke time listening start mat karo, waiting me raho
-      if (
-        checkinStepRef.current === "waiting_primary_id_type" ||
-        checkinStepRef.current === "waiting_extra_id_type" ||
-        checkinStepRef.current === "waiting_totalCustomer" ||
-        checkinStepRef.current === "waiting_checkInDate" ||
-        checkinStepRef.current === "waiting_checkInTime" ||
-        checkinStepRef.current === "waiting_checkOutDate" ||
-        checkinStepRef.current === "waiting_personalCheckOutTime"
-      ) {
-        recognitionActiveRef.current = false;
-        recognitionStartingRef.current = false;
-        setRecognizing(false);
-        return;
-      }
-
-      if (
-        assistantActiveRef.current &&
-        (!manualSelectionRef.current ||
-          checkinStepRef.current === "waiting_non_mandatory_confirmation")
-      ) {
-        manualSelectionRef.current = false;
-        scheduleListening(450);
-      }
+      resumeAfterSpeech();
     },
 
     onStopped: () => {
+      if (currentToken !== speechTokenRef.current) return;
       isSpeakingRef.current = false;
     },
 
     onError: (error) => {
+      if (currentToken !== speechTokenRef.current) return;
       isSpeakingRef.current = false;
       console.log("Speech error:", error);
-      if (checkinStepRef.current === "completed") {
-        closeAssistant();
-      }
+      resumeAfterSpeech();
     },
   });
 };
@@ -2728,6 +2918,7 @@ const playAssistantReply = (reply) => {
 const speakAndListen = (reply) => {
   clearRestartTimer();
   networkRetryCountRef.current = 0;
+  noSpeechRetryCountRef.current = 0;
   setAssistantReply(reply);
   setTranscript("");
 
@@ -2803,9 +2994,10 @@ useEffect(() => {
 
   if (manualSelectionActive) {
     clearRestartTimer();
+    speechTokenRef.current += 1;
     pendingReplyRef.current = null;
     isSpeakingRef.current = false;
-    Speech.stop();
+    stopAssistantSpeech();
 
     try {
       ExpoSpeechRecognitionModule.stop();
