@@ -89,7 +89,7 @@ const LoginForm=()=>{
     }
   
     const hotelClickHandler=(phone,hotel)=>{
-      console.log('hotel is',hotel)
+      // console.log('hotel is',hotel)
       setHotelName(hotel)
     const phoneObj={
       phone:phoneNumber,

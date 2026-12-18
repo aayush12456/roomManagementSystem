@@ -30,6 +30,7 @@ import PaymentSuccessPage from './src/Pages/paymentSuccessPage/paymentSuccessPag
 import PaymentHistoryPage from './src/Pages/paymentHistoryPage/paymentHistoryPage';
 import PrivacyPolicyPage from './src/Pages/privacyPolicyPage/privacyPolicyPage';
 import InternetChecker from './src/components/common/internetChecker/internetChecker';
+import SessionExpiredModal from './src/components/common/refresh/refreshAccessToken';
 import SplashScreen from './src/components/splashScreen/splashScreen';
 import AppExplainPage from './src/Pages/appExplainPage/appExplainPage';
 import AllHotelPage from './src/Pages/allHotelPage/allHotelPage';
@@ -234,7 +235,7 @@ if (reloadTypes.includes(data?.type)) {
   
         if (!latestStaff) {
   
-          console.log("Notification staff not found");
+          // console.log("Notification staff not found");
   
           navigationRef.navigate("HeaderPage");
           return;
@@ -426,6 +427,10 @@ if (reloadTypes.includes(data?.type)) {
        }}
       >
       <InternetChecker />
+      <SessionExpiredModal
+        navigationRef={navigationRef}
+        onLogout={() => setLoginObj({})}
+      />
         {loading ? (
           // ✅ Loader yaha render hoga
           // <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>

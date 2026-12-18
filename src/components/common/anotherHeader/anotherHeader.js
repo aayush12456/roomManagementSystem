@@ -13,7 +13,7 @@ const AnotherHeader=({edit})=>{
     const navigation=useNavigation()
     const STATUS_BAR_HEIGHT = Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 44;
     const collageNameSelector=useSelector((state)=>state?.collageName?.passCollageName)
-    console.log('collage names',collageNameSelector)
+    // console.log('collage names',collageNameSelector)
     const backHandler=()=>{
     if(edit?.params?.heading==="Edit Profile"){
     navigation.goBack();

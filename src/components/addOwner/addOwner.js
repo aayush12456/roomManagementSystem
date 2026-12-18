@@ -10,6 +10,7 @@ import { useDispatch } from "react-redux";
 import { planScreenActions } from "../../Redux/Slice/planScreenSlice/planScreenSlice";
 import { BASE_URL } from "../../Redux/axios/config";
 
+
 const socket = io.connect(BASE_URL)
 const AddOwner=({hotelsId,profile,notifyTokenArray,planStatus,paymentActiveSelector,hotelName})=>{
  

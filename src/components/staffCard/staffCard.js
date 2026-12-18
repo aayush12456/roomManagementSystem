@@ -8,6 +8,9 @@ import io from "socket.io-client";
 import axios from "axios";
 import { planScreenActions } from "../../Redux/Slice/planScreenSlice/planScreenSlice";
 import { BASE_URL } from "../../Redux/axios/config";
+import {
+  apiRequest
+} from "../common/refresh/refreshAccessToken";
 
 const socket = io.connect(BASE_URL)
 const StaffCard=({staffObj,hotelId,profile,notifyTokenArray,planStatus,paymentActiveSelector,hotelName})=>{
@@ -43,19 +46,25 @@ const StaffCard=({staffObj,hotelId,profile,notifyTokenArray,planStatus,paymentAc
       name:staffObj.name
     }
     try {
-      const response = await axios.post(
-        `${BASE_URL}/hotel/deleteStaffOwner/${staffObject.id}`,
-        staffObject
-      );
+      // Delete staff API
+      const response = await apiRequest({
+        method: "POST",
+        url: `${BASE_URL}/hotel/deleteStaffOwner/${staffObject.id}`,
+        data: staffObject,
+      });
+  
+      if (!response) {
+        return;
+      }
       Toast.show({
         type: ALERT_TYPE.SUCCESS,
-        title: `Staff removed from system`,
-        autoClose:3000,
+        title: "Staff removed from system",
+        autoClose: 3000,
         containerStyle: {
           borderRadius: 16,
           marginHorizontal: 20,
           paddingVertical: 12,
-          backgroundColor: "#1F2937", // professional dark
+          backgroundColor: "#1F2937",
         },
         titleStyle: {
           fontSize: 15,
@@ -63,23 +72,31 @@ const StaffCard=({staffObj,hotelId,profile,notifyTokenArray,planStatus,paymentAc
           color: "#FFFFFF",
         },
       });
-      setTimeout(async() => {
-       await sendNotificationToAll();
+  
+      setTimeout(async () => {
+        await sendNotificationToAll();
         socket.emit("deleteStaffOwnerObj", response?.data);
       }, 200);
   
+      // Delete staff name API
+      const nameResponse = await apiRequest({
+        method: "POST",
+        url: `${BASE_URL}/hotel/deleteName/${deleteNameObj.id}`,
+        data: deleteNameObj,
+      });
+  
+      if (!nameResponse) {
+        return;
+      }
+      socket.emit("deleteName", nameResponse?.data);
+  
     } catch (error) {
-      console.log(error);
+      console.log(
+        "Delete Staff Error:",
+        error.response?.data || error.message
+      );
     } finally {
-      setDeletingId(null); // STOP LOADER
-    }
-    try {
-      const response = await axios.post(`${BASE_URL}/hotel/deleteName/${deleteNameObj.id}`,deleteNameObj);
-      // console.log('response in delete obj is',response?.data)
-      
-      socket.emit('deleteName', response?.data)
-    } catch (error) {
-      console.error('Error sending activate', error);
+      setDeletingId(null);
     }
   };
   
@@ -150,10 +167,12 @@ const StaffCard=({staffObj,hotelId,profile,notifyTokenArray,planStatus,paymentAc
     }
     // console.log('dead token',deadTokens)
     if (deadTokens.length > 0) {
-   const deadResponse= await axios.post(
-        `${BASE_URL}/hotel/deleteNotificationToken/${hotelId}`,
-        {deadToken: deadTokens }
-      );
+      const deadResponse = await apiRequest({
+        method: "POST",
+        url: `${BASE_URL}/hotel/deleteNotificationToken/${hotelId}`,
+        data: { deadToken: deadTokens },
+      });
+      
       socket.emit('deleteNotificationToken', deadResponse.data)
       // console.log("🗑 DEAD TOKENS REMOVED:", deadTokens);
     }

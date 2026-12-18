@@ -10,7 +10,7 @@ import axios from "axios";
 import { useDispatch,useSelector } from "react-redux"
 import { getPaymentActiveAsync } from "../../Redux/Slice/getPaymentActiveSlice/getPaymentActiveSlice"
 import { BASE_URL } from "../../Redux/axios/config";
-const ProfilePage=({profile,allStaffOwner,hotelIds,notifyTokenArray,planStatus,hotelName,route})=>{
+const ProfilePage=({profile,allStaffOwner,hotelIds,notifyTokenArray,planStatus,hotelName,route,accessToken,refreshToken})=>{
   // console.log('staff profile',allStaffOwner)
   // console.log('id is',hotelIds)
   const dispatch=useDispatch()
@@ -134,7 +134,7 @@ const paymentActiveSelector=useSelector((state)=>state.getPaymentActive.getPayme
           planStatus={planStatus} paymentActiveSelector={paymentActiveSelector} hotelName={hotelName}/>;
         case "addStaff":
           return <AddStaff profile={profile}notifyTokenArray={notifyTokenArray}hotelId={hotelIds} planStatus={planStatus}
-          paymentActiveSelector={paymentActiveSelector} hotelName={hotelName}/>;
+          paymentActiveSelector={paymentActiveSelector} hotelName={hotelName} accessToken={accessToken} refreshToken={refreshToken}/>;
         case "addOwner":
           return <AddOwner  hotelsId={hotelIds}  profile={profile}notifyTokenArray={notifyTokenArray} 
           planStatus={planStatus} paymentActiveSelector={paymentActiveSelector} hotelName={hotelName} />;

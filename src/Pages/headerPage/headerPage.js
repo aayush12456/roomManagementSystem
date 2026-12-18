@@ -57,7 +57,7 @@ const HeaderPage=({route})=>{
     deleteSwitchProfileObj?.hotelArray)
     const deleteId=useSelector((state)=>state?.deleteSwitchProfileData?.
     deleteSwitchProfileObj?.deleteId)
-    console.log('delete switch profile',deleteSwitchProfileArray)
+    // console.log('delete switch profile',deleteSwitchProfileArray)
     // console.log('hotel update',updateHotelDetailSelector)
     // console.log('hotel details',hotelDetailSelector)
 
@@ -103,7 +103,7 @@ navigation.navigate('LoginPage')
       useEffect(() => {
         getLoginDataToSecureStore(); // ✅ function called on screen mount
       }, []);
-      //  console.log('login obj is',loginObj)
+       console.log('login obj is',loginObj)
       useEffect(() => {
         const timer = setTimeout(() => {
           setCanCheckAccess(true);
@@ -688,13 +688,16 @@ useEffect(() => {
 }, [hotelNameList,fetchDetailSelector, alertShown]);
 
 // console.log('all hotel name obj',hotelNameList)
+const accessToken=loginObj?.token
+const refreshToken=loginObj?.refreshToken
+// console.log('login obj header',loginObj)
 return (
   
     <>
     <Header profile={profileObj} allStaffPlusOwner={allStaffOwnerObj} hotelId={hotelId}
      profileArrays={finalProfileArray} policeReport={reportArray} totalRoom={totalRoom} 
      hotelImgFirst={hotelImgFirst} hotelName={hotelName} notifyTokenArray={finalTokenArray} notifyToken={expoPushToken}
-     setTimeEnd={setTimeEnd} planStatus={planStatus}
+     setTimeEnd={setTimeEnd} planStatus={planStatus} accessToken={accessToken} refreshToken={refreshToken}
      />
      
      <FreeTrialModal

@@ -18,6 +18,7 @@ import { BASE_URL } from "../../Redux/axios/config";
 import { voiceCheckinActions } from "../../Redux/Slice/voiceCheckinSlice/voiceCheckinSlice";
 import { voiceToggleActions } from "../../Redux/Slice/voiceToggleSlice/voiceToggleSlice";
 import * as Speech from "expo-speech";
+import { apiRequest } from "../common/refresh/refreshAccessToken";
 
 const socket = io.connect(BASE_URL)
 
@@ -182,7 +183,13 @@ const activeVoiceField = useSelector(
         customerId:customerId,
         }
         try {
-          const response = await axios.post(`${BASE_URL}/hotel/deleteCustomerDetails/${deleteObj.id}`,deleteObj);
+          const response = await apiRequest({
+            method: "POST",
+            url: `${BASE_URL}/hotel/deleteCustomerDetails/${deleteObj.id}`,
+            data: deleteObj,
+          });
+          
+          if (!response) return;
           // console.log('response in delete obj is',response?.data)
           Toast.show({
             type: ALERT_TYPE.SUCCESS,
@@ -444,14 +451,17 @@ extraCustomers: filterCustomerObj?.extraCustomers?.map(item => ({
         frontDeskExecutiveName:values.executiveName,
         customerSignature: values.customerSignature, 
       }
-      console.log('customer obj ',customerDetailsObj)
+      // console.log('customer obj ',customerDetailsObj)
       try {
         if (matchRoomResponse === true) {
           // 🔹 Agar room already booked hai → Update API
-          const response = await axios.post(
-            `${BASE_URL}/hotel/updateCustomerDetails/${customerDetailsObj.id}`,
-            customerDetailsObj
-          );
+          const response = await apiRequest({
+            method: "POST",
+            url: `${BASE_URL}/hotel/updateCustomerDetails/${customerDetailsObj.id}`,
+            data: customerDetailsObj,
+          });
+          
+          if (!response) return;
           // console.log("response in update obj is", response?.data);
           Toast.show({
             type: ALERT_TYPE.SUCCESS,
@@ -477,10 +487,13 @@ extraCustomers: filterCustomerObj?.extraCustomers?.map(item => ({
           socket.emit("updateCustomerDetails", response?.data);
         } else {
           // 🔹 Agar room empty hai → Add API
-          const response = await axios.post(
-            `${BASE_URL}/hotel/addCustomerDetails/${customerDetailsObj.id}`,
-            customerDetailsObj
-          );
+          const response = await apiRequest({
+            method: "POST",
+            url: `${BASE_URL}/hotel/addCustomerDetails/${customerDetailsObj.id}`,
+            data: customerDetailsObj,
+          });
+          
+          if (!response) return;
           // console.log("response in add obj is", response?.data);
           Toast.show({
             type: ALERT_TYPE.SUCCESS,
@@ -1814,7 +1827,8 @@ Housekeeping staff do not have permission to add guests.
           {
             (matchRoomResponse===true && showTextField==false) && (profile?.post!=="Housekeeping Staff")?   <View style={{ width: '50%', overflow: 'hidden' }}>
             <Button
-                      mode="contained"
+                      mode="contained"  
+                      loading={loading}
                       style={{
                         height: 50, // Set the desired height
                         borderRadius:11,

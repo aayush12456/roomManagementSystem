@@ -13,7 +13,7 @@ import { getMessageNotifyAsync } from "../../Redux/Slice/getMessageNotifySlice/g
 import { planScreenActions } from "../../Redux/Slice/planScreenSlice/planScreenSlice";
 const AddRoomModal=({roomAlert,setRoomAlert,hotelId,floorSelect,profile,notifyTokenArray,planStatus
 ,paymentActiveSelector,hotelName})=>{
-  console.log('token in room',notifyTokenArray)
+  // console.log('token in room',notifyTokenArray)
     const screenWidth = Dimensions.get("window").width;
     // console.log('profile in room',profile)
     const dispatch=useDispatch()
@@ -98,7 +98,7 @@ return (
         imgUrl:profile.image,
         message:'added new room'
       } 
-      console.log("Rooms Added:", roomObj);
+
       // dispatch(addRoomAsync(roomObj))
       // sendNotificationToAll()
       // resetForm();          // ✅ form fields clear

@@ -14,6 +14,7 @@ import { BASE_URL } from "../../Redux/axios/config";
 import { voiceCheckinActions } from "../../Redux/Slice/voiceCheckinSlice/voiceCheckinSlice";
 import { voiceToggleActions } from "../../Redux/Slice/voiceToggleSlice/voiceToggleSlice";
 import * as Speech from "expo-speech";
+import { apiRequest } from "../common/refresh/refreshAccessToken";
 
 const socket = io.connect(BASE_URL)
 const AdvanceBookModal=({floor,roomType,roomNo,advanceAlert,selectedRoomId,roomNum,customerArrayAdvance
@@ -89,7 +90,13 @@ useEffect(()=>{
         });
       };
       try {
-        const response = await axios.post(`${BASE_URL}/hotel/deleteCustomerDetailsAdvance/${deleteObj.id}`,deleteObj);
+       const response = await apiRequest({
+  method: "POST",
+  url: `${BASE_URL}/hotel/deleteCustomerDetailsAdvance/${deleteObj.id}`,
+  data: deleteObj,
+});
+
+if (!response) return;
         // console.log('response in delete obj is',response?.data)
         const formattedDate = formatDateForToast(currentDates);
         Toast.show({
@@ -224,10 +231,13 @@ return (
         };
      try{
       if(matchRoomResponseAdvance === true){
-        const response = await axios.post(
-          `${BASE_URL}/hotel/updateCustomerDetailsAdvance/${advanceCustomerObj.id}`,
-          advanceCustomerObj
-        );
+        const response = await apiRequest({
+          method: "POST",
+          url: `${BASE_URL}/hotel/updateCustomerDetailsAdvance/${advanceCustomerObj.id}`,
+          data: advanceCustomerObj,
+        });
+        
+        if (!response) return;
         // console.log("response in update obj is", response?.data);
         Toast.show({
           type: ALERT_TYPE.SUCCESS,
@@ -253,10 +263,13 @@ return (
         socket.emit("updateCustomerDetailsAdvance", response?.data?.getAdvanceCustomerDetailsArray);
       }
       else{
-        const response = await axios.post(
-          `${BASE_URL}/hotel/addCustomerDetailsAdvance/${advanceCustomerObj.id}`,
-          advanceCustomerObj
-        );
+        const response = await apiRequest({
+          method: "POST",
+          url: `${BASE_URL}/hotel/addCustomerDetailsAdvance/${advanceCustomerObj.id}`,
+          data: advanceCustomerObj,
+        });
+        
+        if (!response) return;
         // console.log("response in add obj advance is", response?.data);
         const formattedDate = formatDateForToast(currentDates);
         Toast.show({

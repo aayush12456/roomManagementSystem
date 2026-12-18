@@ -21,9 +21,9 @@ const DocumentScan=({planStatus,paymentActiveSelector})=>{
   const month = currentDate.getMonth() + 1; // Month 0 se start hota hai
   const year = currentDate.getFullYear();
 
-  console.log("Date:", day);
-  console.log("Month:", month);
-  console.log("Year:", year);
+  // console.log("Date:", day);
+  // console.log("Month:", month);
+  // console.log("Year:", year);
 
   const collageNameSelector=useSelector((state)=>state?.collageName?.passCollageName)
     const scanDocument = async () => {
@@ -33,7 +33,7 @@ const DocumentScan=({planStatus,paymentActiveSelector})=>{
       }
         const { scannedImages } = await DocumentScanner.scanDocument();
         if (scannedImages.length > 0) {
-          console.log('screen images screen',scannedImages)
+          // console.log('screen images screen',scannedImages)
           navigation.navigate("PreviewDocumentScreen", {
             images: scannedImages,
             heading:`New Doc ${day} - ${month} - ${year}`

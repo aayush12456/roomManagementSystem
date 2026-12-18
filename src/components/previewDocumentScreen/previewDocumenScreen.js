@@ -14,8 +14,8 @@ import Share from "react-native-share";
 import {useSelector} from 'react-redux'
 
 const PreviewDocumenScreen = ({ documentImgUrlArray,data,singleImg }) => {
-  console.log('fata',data)
-  console.log('single',singleImg)
+  // console.log('fata',data)
+  // console.log('single',singleImg)
   const [images, setImages] = useState(documentImgUrlArray || []);
   const [index, setIndex] = useState(0)
   const [selectedImages, setSelectedImages] = useState([]);
@@ -246,7 +246,7 @@ const PreviewDocumenScreen = ({ documentImgUrlArray,data,singleImg }) => {
       navigationState={{ index, routes }}
       onTabPress={({ route }) => {
         if (route.key === "collage") {
-          console.log("Create Collage");
+          // console.log("Create Collage");
           navigation.navigate("CollagePageScreen", {
             images: images,
             heading:"Collage"
@@ -254,7 +254,7 @@ const PreviewDocumenScreen = ({ documentImgUrlArray,data,singleImg }) => {
         }
 
         if (route.key === "share") {
-          console.log("Share Document");
+          // console.log("Share Document");
           shareImage();
         }
         if (route.key === "delete") {

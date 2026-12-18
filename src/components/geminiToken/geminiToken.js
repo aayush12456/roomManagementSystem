@@ -21,7 +21,7 @@ const addGeminiTokenHandler = async () => {
       geminiObj
     );
 
-    console.log("response in grmini", response.data);
+    // console.log("response in grmini", response.data);
 
   } catch (error) {
     console.error("Error in Add/Update Staff", error.message);
@@ -40,7 +40,7 @@ useEffect(() => {
         `${BASE_URL}/hotel/getGeminiApi/${id}`
       );
 
-      console.log("Gemini GET response:", response.data);
+      // console.log("Gemini GET response:", response.data);
 
       setGeminiText(
         response.data.geminiObj?.geminiKey || ''

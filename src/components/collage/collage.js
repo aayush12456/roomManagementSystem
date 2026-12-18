@@ -208,7 +208,7 @@ const Collage = ({collageImgUrlArray = []}) => {
     try {
       const uri =
         await viewShotRef.current.capture();
-        console.log('uris',uri)
+        // console.log('uris',uri)
         setImgUrl(uri)    
         setShowModal(true)
     } catch (error) {

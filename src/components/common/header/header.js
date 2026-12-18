@@ -39,14 +39,14 @@ import VoiceAssistantScreen from '../../voiceAssistantScreen/voiceAssistantScree
 const socket = io.connect(BASE_URL)
 
 const Header=({profile,allStaffPlusOwner,hotelId,profileArrays,policeReport,totalRoom,
-  hotelImgFirst,hotelName,notifyTokenArray,notifyToken,setTimeEnd,planStatus})=>{
+  hotelImgFirst,hotelName,notifyTokenArray,notifyToken,setTimeEnd,planStatus,accessToken,refreshToken})=>{
 
     const Drawer = createDrawerNavigator();
     const drawerNavigationRef = useRef(null);
     const navigation = useNavigation();
     const planSlice=useSelector((state)=>state.planScreenData.planScreenToggle)
     const voiceAssistSelector=useSelector((state)=>state.voiceToggle.voiceToggle)
-    console.log('voice assist',voiceAssistSelector)
+    // console.log('voice assist',voiceAssistSelector)
     // console.log('profile is',profile)
     const paymentActiveSelector=useSelector((state)=>state.getPaymentActive.getPaymentActiveObj)
     // console.log('pay seelctor',paymentActiveSelector)
@@ -227,7 +227,9 @@ showsVerticalScrollIndicator={true}
         }}
       >
         {(props) => <ProfilePage {...props}  profile={profile} allStaffOwner={allStaffPlusOwner}
-         hotelIds={hotelId} notifyTokenArray={notifyTokenArray} planStatus={planStatus} hotelName={hotelName} />}
+         hotelIds={hotelId} notifyTokenArray={notifyTokenArray} planStatus={planStatus} hotelName={hotelName}
+         accessToken={accessToken} refreshToken={refreshToken}
+         />}
         </Drawer.Screen>
 
         <Drawer.Screen

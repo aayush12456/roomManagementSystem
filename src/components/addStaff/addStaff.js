@@ -12,11 +12,16 @@ import axios from "axios";
 import { planScreenActions } from "../../Redux/Slice/planScreenSlice/planScreenSlice";
 import { BASE_URL } from "../../Redux/axios/config";
 
+import {
+  apiRequest
+} from "../common/refresh/refreshAccessToken";
+
+
 const socket = io.connect(BASE_URL)
-const AddStaff=({profile,notifyTokenArray, hotelId,planStatus,paymentActiveSelector,hotelName})=>{
+const AddStaff=({profile,notifyTokenArray, hotelId,planStatus,paymentActiveSelector,hotelName,accessToken,refreshToken})=>{
   // console.log('payment select',paymentActiveSelector)
   // console.log('plan status',planStatus)
-
+// console.log('refresh token staff',refreshToken)
   const dispatch=useDispatch()
   const hotelDetailSelector=useSelector((state)=>state.getHotelDetails.getHotelDetailsObj.hotelObj)
   const [staffName,setStaffName]=useState('')
@@ -102,45 +107,57 @@ const AddStaff=({profile,notifyTokenArray, hotelId,planStatus,paymentActiveSelec
     if (!validate()) return;
     setLoading(true); 
   
-    // ✅ FormData (Same)
-    const formData = new FormData();
-    formData.append("staffName", staffName);
-    formData.append("staffPhone", staffPhoneNumber);
-    formData.append("staffAddress", staffAddress);
-    formData.append("staffEmail", staffEmail);
-    formData.append("staffPost", staffPost);
-    formData.append("hotelId", hotelDetailSelector?._id);
+    // ✅ FormData builder so retries get a fresh FormData and updated accessToken
+    const buildStaffFormData = (tokenToUse) => {
+      const formData = new FormData();
+      formData.append("staffName", staffName);
+      formData.append("staffPhone", staffPhoneNumber);
+      formData.append("staffAddress", staffAddress);
+      formData.append("staffEmail", staffEmail);
+      formData.append("staffPost", staffPost);
+      formData.append("hotelId", hotelDetailSelector?._id);
+      formData.append("accessToken", tokenToUse);
+
+      if (staffImage) {
+        const imageUri = staffImage;
+        const fileName = imageUri.split("/").pop();
+        const fileType = "image/jpeg";
+
+        formData.append("staffImg", {
+          uri: imageUri,
+          type: fileType,
+          name: fileName,
+        });
+      }
+
+      formData.append("personName", profile.name);
+      formData.append("imgUrl", profile.image);
+      formData.append("message", "added new staff");
+      return formData;
+    };
+
   
-    if (staffImage) {
-      const imageUri = staffImage;
-      const fileName = imageUri.split("/").pop();
-      const fileType = "image/jpeg";
-  
-      formData.append("staffImg", {
-        uri: imageUri,
-        type: fileType,
-        name: fileName,
-      });
-    }
-  
-    formData.append("personName", profile.name);
-    formData.append("imgUrl", profile.image);
-    formData.append("message", "added new staff");
-  
-    // console.log("form", formData);
-  
+
     try {
-      // ✅ MAIN API CALL (Same)
-      const response = await axios.post(
-        `${BASE_URL}/hotel/addStaff`,
-        formData,
-        {
-          headers: {
-            "Content-Type": "multipart/form-data",
-          },
-        }
-      );
+      const response = await apiRequest({
+
+        method: "POST",
   
+        url: `${BASE_URL}/hotel/addStaff`,
+  
+        // Retry hone par fresh FormData banega
+        data: (token) => buildStaffFormData(token),
+  
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+  
+      }, refreshToken);
+  
+      // Session expired hone par aage execute nahi hoga
+      if (!response) return;
+  
+ 
       // console.log("response in staff", response.data);
   
       // ✅ FAST USER FEEL: Toast instantly
